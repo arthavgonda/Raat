@@ -25,6 +25,14 @@ POLL_ACTIVE_S = int(os.environ.get("POLL_ACTIVE_S", "4"))
 OFFER_SECONDS = {"critical": 30, "high": 45, "normal": 60}
 WAVE_SIZE = 3  # asked at once; the first to tap goes, like a ride app
 SEARCH_RADIUS_KM = [4, 8, 12, 15]  # widens each time nobody is found
+# How a volunteer gets around: speed in town at night (km/h), and the furthest they are asked to go (km).
+TRAVEL = {"foot": (4.5, 2), "cycle": (12, 5), "bike": (20, 15), "car": (22, 15)}
+DEFAULT_TRAVEL = "bike"  # for volunteers who joined before Raat asked
+
+
+def travel(mode):
+    """(km/h, furthest km) for a way of travelling, or for a two-wheeler if it is not known."""
+    return TRAVEL.get(mode or "", TRAVEL[DEFAULT_TRAVEL])
 ROUND_WAIT_S = 60
 DUTY_STALE_S = 360  # a phone silent this long is treated as off duty
 DEDUPE_HOURS = 3

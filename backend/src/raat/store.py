@@ -205,10 +205,11 @@ def reopen(inc, by):
 
 
 def volunteers_near(lat, lng, radius_km, exclude=()):
-    """On duty, seen recently, carrying a blanket, and not busy."""
+    """On duty, seen recently, carrying a blanket, not busy, and close enough for how they travel."""
     cutoff = now() - config.DUTY_STALE_S
     return [v for v in _nearby("DUTY", lat, lng, radius_km)
             if v["id"] not in exclude and v.get("lastSeen", 0) >= cutoff
+            and v["distanceM"] <= config.travel(v.get("travel"))[1] * 1000
             and v.get("blankets", 0) > 0
             and not v.get("offerIncident") and not v.get("activeIncident")]
 

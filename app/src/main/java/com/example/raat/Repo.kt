@@ -45,7 +45,21 @@ data class State(
     val notice: Notice? = null,
     /** The last report's voice, as rows of a blanket. */
     val weave: List<Float> = emptyList(),
+    /** How this volunteer gets around: foot, cycle, bike or car. Empty if never asked. */
+    val travel: String = "",
+    /** The last version of the volunteer introduction this phone went through, in full or as a pop-up. */
+    val onboarded: Int = 0,
+    /** Joined just now, from the introduction: its remaining steps follow as pages, not a pop-up. */
+    val setup: Boolean = false,
+    /** The server has said who this phone is since it opened, so nothing is asked twice. */
+    val known: Boolean = false,
 )
+
+/**
+ * Raise this when the introduction gains a step. Volunteers who joined on an older version are
+ * then asked only for what they are missing, in a pop-up, instead of going through it all again.
+ */
+const val ONBOARDING_VERSION = 2
 
 /** Rows of the blanket that a full-length recording fills. */
 const val WEAVE_ROWS = 33
@@ -68,6 +82,8 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             memberOrg = prefs.getString("memberOrg", "")!!,
             report = prefs.getString("report", null)?.let { ReportView(it, "RECEIVED") },
             weave = prefs.getString("weave", "")!!.split(",").mapNotNull { it.toFloatOrNull() },
+            travel = prefs.getString("travel", "")!!,
+            onboarded = prefs.getInt("onboarded", 0),
         ),
     )
     var visible = false
@@ -263,17 +279,33 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
     // ------------------------------------------------------- volunteering ---
 
     fun join(name: String, code: String, blankets: Int, phone: String = "") = act {
-        val r = api.post("/volunteers", "name" to name.trim(), "inviteCode" to code.trim(), "blankets" to blankets, "phone" to phone.trim())
+        val travel = state.value.travel
+        val r = api.post("/volunteers", "name" to name.trim(), "inviteCode" to code.trim(), "blankets" to blankets,
+            "phone" to phone.trim(), *(if (travel.isEmpty()) arrayOf() else arrayOf("travel" to travel)))
         val duty = Duty(name = name.trim(), blankets = blankets)
+        // The rest of the introduction carries on as pages.
         if (r.optString("status") == "pending") {
             val org = r.optString("org")
             prefs.edit().putString("pending", org).apply()
-            state.update { it.copy(pending = org, duty = duty) }
+            state.update { it.copy(pending = org, duty = duty, setup = true, known = true) }
             watch()
         } else {
             prefs.edit().putBoolean("volunteer", true).remove("pending").apply()
-            state.update { it.copy(isVolunteer = true, pending = "", duty = duty) }
+            state.update { it.copy(isVolunteer = true, pending = "", duty = duty, setup = true, known = true) }
         }
+    }
+
+    /** Saved on the server, where dispatch uses it for how far to ask them and when they would arrive. */
+    fun setTravel(mode: String) = act {
+        api.post("/profile", "travel" to mode)
+        prefs.edit().putString("travel", mode).apply()
+        state.update { it.copy(travel = mode) }
+    }
+
+    /** The introduction, or the pop-up standing in for its new steps, is over. */
+    fun finishSetup() {
+        prefs.edit().putInt("onboarded", ONBOARDING_VERSION).apply()
+        state.update { it.copy(onboarded = ONBOARDING_VERSION, setup = false) }
     }
 
     /** Joined one NGO and would rather use another code. */
@@ -285,10 +317,13 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         val volunteer = me.optString("role") == "volunteer"
         val pending = if (me.optString("role") == "pending") me.optString("org") else ""
         val org = if (volunteer) me.optString("org") else ""
-        prefs.edit().putBoolean("volunteer", volunteer).putString("pending", pending).putString("memberOrg", org).apply()
+        // Chosen on another device, or on the web, counts too.
+        val travel = me.optString("travel").ifEmpty { state.value.travel }
+        prefs.edit().putBoolean("volunteer", volunteer).putString("pending", pending).putString("memberOrg", org)
+            .putString("travel", travel).apply()
         val removed = state.value.isVolunteer && !volunteer
         state.update {
-            it.copy(isVolunteer = volunteer, pending = pending, memberOrg = org,
+            it.copy(isVolunteer = volunteer, pending = pending, memberOrg = org, travel = travel, known = true,
                 duty = if (removed) Duty() else it.duty, notice = if (removed) Notice.REMOVED else it.notice)
         }
     }

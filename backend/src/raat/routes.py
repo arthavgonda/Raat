@@ -11,7 +11,7 @@ log = logging.getLogger(__name__)
 def add_etas(lat, lng, people):
     """Fill etaMin for each volunteer and sort by it. Billed per volunteer."""
     for p in people:
-        p["etaMin"] = geo.eta_minutes(p["distanceM"])
+        p["etaMin"] = geo.eta_minutes(p["distanceM"], p.get("travel"))
     # One candidate needs no ranking, so it never costs a route call.
     if config.USE_LOCATION and len(people) > 1 and spend.allowed():
         try:
@@ -21,7 +21,11 @@ def add_etas(lat, lng, people):
                 RoutingBoundary={"Unbounded": True}, TravelMode="Car")["RouteMatrix"]
             spend.add("location", spend.ROUTE * len(people))
             for p, row in zip(people, rows):
-                if not row[0].get("Error"):
+                if row[0].get("Error"):
+                    continue
+                if p.get("travel") in ("foot", "cycle"):  # the streets a car takes, at their own pace
+                    p["etaMin"] = max(1, round(row[0]["Distance"] / 1000 / config.travel(p["travel"])[0] * 60 + 1))
+                else:
                     p["etaMin"] = max(1, round(row[0]["Duration"] / 60))
         except Exception:
             log.exception("route matrix failed, using straight-line estimates")

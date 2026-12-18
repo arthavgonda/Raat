@@ -262,3 +262,56 @@ noscript { position: fixed; inset: auto 0 0; z-index: 3; padding: 24px; backgrou
   .report:hover, .menu button:hover { background: var(--fir); }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* The volunteer introduction, and the pop-up that stands in for its new steps after an update. */
+.anim { align-self: center; flex-shrink: 0; }
+.anim svg { display: block; }
+.dots { display: flex; gap: 6px; padding: 6px 0; }
+.dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--seam); }
+.dots i.on { background: var(--rani); }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.choice { position: relative; min-height: 56px; padding: 10px 12px; border-radius: 18px; background: var(--fir); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; text-align: center; font: 700 18px/24px Anek, sans-serif;
+  transition: transform .35s var(--spring), background-color .2s; }
+.choice.tall { min-height: 92px; }
+.choice svg { color: var(--rani); }
+.choice[aria-pressed=true] { background: var(--rani); color: var(--kohl); }
+.choice[aria-pressed=true] svg { color: var(--kohl); }
+.choice[aria-pressed=true]::after { content: ""; position: absolute; inset: 5px; border: 1.6px dashed color-mix(in srgb, var(--kohl) 45%, transparent); border-radius: 13px; pointer-events: none; }
+.choice:active { transform: scale(.96); }
+.perm { display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; border-radius: 18px; background: var(--fir); }
+.perm[hidden] { display: none; }
+.perm > svg { flex: none; color: var(--rani); }
+.perm .what { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.perm .what b { font: 700 18px/24px Anek, sans-serif; }
+.perm .state { font: 700 15px/20px Anek, sans-serif; color: var(--lichen); }
+.perm .state:empty { display: none; }
+.perm .allow { flex: none; min-height: 48px; min-width: 72px; padding: 0 14px; border-radius: 14px; background: var(--rani); color: var(--kohl); font: 700 17px/22px Anek, sans-serif; }
+.how { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: 18px; line-height: 25px; }
+.how.small { font-size: 16px; line-height: 22px; gap: 10px; }
+.how li { display: flex; gap: 12px; align-items: flex-start; }
+.how .num { flex: none; width: 30px; height: 30px; margin-top: -2px; border-radius: 50%; display: grid; place-items: center; background: var(--fir); color: var(--rani); font: 700 16px/1 Anek, sans-serif; }
+.how li.danger { color: var(--haldi); }
+.how li.danger .num { background: var(--haldi); color: var(--kohl); }
+dialog.sheet { margin: auto auto 0; width: 100%; max-width: 520px; max-height: calc(100dvh - 28px); padding: 0; border: 0; border-radius: 28px 28px 0 0;
+  background: var(--pine); color: var(--wool); flex-direction: column; overflow: hidden; animation: rise .36s var(--spring); }
+dialog.sheet[open] { display: flex; }
+dialog.sheet::backdrop { background: rgb(51 7 28 / .72); }
+dialog.sheet::after { content: ""; position: absolute; inset: 6px 6px 0; border: 1.6px dashed var(--rani); border-bottom: 0; border-radius: 22px 22px 0 0; pointer-events: none; }
+dialog.sheet .scroll { overflow: hidden auto; padding: 22px 22px 10px; display: flex; flex-direction: column; gap: 10px; }
+dialog.sheet .acts { display: flex; flex-direction: column; gap: 2px; padding: 8px 22px calc(10px + env(safe-area-inset-bottom)); }
+@keyframes rise { from { transform: translateY(25%); opacity: 0; } }
+@media (min-width: 700px) {
+  dialog.sheet { margin: auto; border-radius: 28px; }
+  dialog.sheet::after { inset: 6px; border-bottom: 1.6px dashed var(--rani); border-radius: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { dialog.sheet { animation: none; } }
+.checklist { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.checklist li { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.checklist li svg { flex: none; color: var(--rani); }
+.checklist li.done { color: var(--lichen); text-decoration: line-through; text-decoration-color: var(--seam); }
+.checklist li.done svg { color: var(--lichen); }
+.checklist .link { text-align: left; align-self: auto; }
+dialog.sheet h2:focus { outline: none; }
+.start-box:empty { display: none; }
+.start-box .card { margin-top: 6px; }

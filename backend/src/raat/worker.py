@@ -148,7 +148,7 @@ def pick(state):
     wave = []
     for v in ranked + [v for v in near if v["id"] not in asked]:
         if len(wave) < config.WAVE_SIZE and store.reserve_volunteer(v["id"], inc["id"]):
-            wave.append({"id": v["id"], "etaMin": int(v.get("etaMin") or geo.eta_minutes(v["distanceM"]))})
+            wave.append({"id": v["id"], "etaMin": int(v.get("etaMin") or geo.eta_minutes(v["distanceM"], v.get("travel")))})
     if wave:
         return {**base, "next": "OFFER", "wave": wave, "offerSeconds": config.OFFER_SECONDS[inc["urgency"]]}
     if rnd >= len(config.SEARCH_RADIUS_KM):

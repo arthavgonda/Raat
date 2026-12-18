@@ -48,6 +48,7 @@ import com.example.raat.Job
 import com.example.raat.Lang
 import com.example.raat.LocalLang
 import com.example.raat.LocalStrings
+import com.example.raat.R
 import com.example.raat.Offer
 import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
@@ -60,6 +61,10 @@ import kotlinx.coroutines.delay
 
 interface VolunteerActions {
     fun join(name: String, code: String, blankets: Int, phone: String) {}
+    fun setTravel(mode: String) {}
+    fun finishSetup() {}
+    fun allowLocation() {}
+    fun allowNotify() {}
     fun otherCode() {}
     fun setBlankets(n: Int) {}
     fun setDuty(on: Boolean) {}
@@ -76,7 +81,7 @@ interface VolunteerActions {
 }
 
 @Composable
-fun JoinScreen(busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions) {
+fun JoinScreen(busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions, dots: @Composable () -> Unit = {}) {
     val s = LocalStrings.current
     var name by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -85,6 +90,7 @@ fun JoinScreen(busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: Volunte
     Page(bottom = {
         MainButton(s.join, { go.join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && code.isNotBlank())
     }) {
+        dots()
         Rising(s.joinTitle, MaterialTheme.typography.displaySmall)
         Text(s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
@@ -102,6 +108,8 @@ fun JoinScreen(busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: Volunte
 fun PendingScreen(org: String, go: VolunteerActions) {
     val s = LocalStrings.current
     Page(bottom = { LinkButton(s.otherCode, go::otherCode, Modifier.align(Alignment.CenterHorizontally)) }) {
+        // Knitting while they wait.
+        Lottie(R.raw.waiting, 170.dp, Modifier.align(Alignment.CenterHorizontally))
         Rising(s.pendingTitle(org), MaterialTheme.typography.displaySmall)
         Text(s.pendingBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Note(s.pendingLeave)

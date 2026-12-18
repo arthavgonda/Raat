@@ -83,6 +83,7 @@ def become_volunteer(me, body, _id):
     code = _clean(body.get("inviteCode"), 40).upper()
     name = _clean(body.get("name"), 40)
     blankets = _int(body.get("blankets", 1), 0, 50, "blankets")
+    travel = _travel(body, required=False)
     org = orgs.by_code(code)
     if org:
         if not name:
@@ -95,16 +96,32 @@ def become_volunteer(me, body, _id):
         if not number:
             raise Http(400, "bad_phone")
         orgs.join(me, org, name, number)
-        store.update("DEV", me["id"], "SET blankets = :b", {":b": blankets})
+        store.update("DEV", me["id"], "SET blankets = :b" + (", travel = :t" if travel else ""),
+                     {":b": blankets, **({":t": travel} if travel else {})})
         return {"status": "pending", "org": org["name"]}
     if not config.INVITE_SHA256 or not hmac.compare_digest(sha(code), config.INVITE_SHA256):
         raise Http(403, "bad_invite")
     if not name:
         raise Http(400, "bad_name")
-    store.update("DEV", me["id"], "SET #r = :r, #n = :n, blankets = :b, onDuty = :f",
-                 {":r": "volunteer", ":n": name, ":f": False, ":b": blankets},
+    store.update("DEV", me["id"], "SET #r = :r, #n = :n, blankets = :b, onDuty = :f" + (", travel = :t" if travel else ""),
+                 {":r": "volunteer", ":n": name, ":f": False, ":b": blankets, **({":t": travel} if travel else {})},
                  {"#r": "role", "#n": "name"})
     return {"ok": True, "status": "volunteer", "org": ""}
+
+
+def _travel(body, required=True):
+    travel = str(body.get("travel") or "")
+    if travel and travel not in config.TRAVEL or required and not travel:
+        raise Http(400, "bad_travel")
+    return travel
+
+
+def set_profile(me, body, _id):
+    """What older versions of the app never asked, filled in later. Only for people who have joined."""
+    if me.get("role") != "volunteer" and not me.get("orgId"):
+        raise Http(403, "not_volunteer")
+    store.update("DEV", me["id"], "SET travel = :t", {":t": _travel(body)})
+    return {"travel": body["travel"]}
 
 
 def who_am_i(me, _body, _id):
@@ -112,7 +129,7 @@ def who_am_i(me, _body, _id):
     org = me.get("orgId") and orgs.get(me["orgId"])
     coord = me.get("coordOf") and orgs.get(me["coordOf"])
     still = coord and me["id"] in (coord.get("coordinators") or ())
-    return {"role": me.get("role", "reporter"), "name": me.get("name", ""),
+    return {"role": me.get("role", "reporter"), "name": me.get("name", ""), "travel": me.get("travel", ""),
             "org": org["name"] if org else "", "coordinates": coord["name"] if still else ""}
 
 
@@ -308,7 +325,7 @@ def accept(me, _body, inc_id):
     inc = store.get("INC", inc_id)
     eta = (before.get("offerEta") or {}).get(me["id"])  # missing after a late tap from an earlier wave
     if eta is None:
-        eta = geo.eta_minutes(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"]))
+        eta = geo.eta_minutes(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"]), me.get("travel"))
     store.update("INC", inc_id, "SET etaMin = :e", {":e": int(eta)})
     # Everyone else asked is let go, and told someone is on the way.
     for other in (inc.get("offered") or set()) - {me["id"]}:
@@ -512,6 +529,7 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("POST", "/org/reports/([^/]+)/again", ask_again),
     ("POST", "/devices", register),
     ("POST", "/volunteers", become_volunteer),
+    ("POST", "/profile", set_profile),
     ("POST", "/duty", set_duty),
     ("POST", "/reports", create_report),
     ("POST", "/reports/([^/]+)/volunteer", send_volunteer),

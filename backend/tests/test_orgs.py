@@ -31,7 +31,7 @@ def test_join_wait_approve_then_help(w):
     assert (asha["name"], asha["phone"], asha["status"]) == ("Asha", "9876543210", "pending")
     view = w.call("POST", f"/org/members/{asha['id']}/approve", {}, coord)[1]
     assert view["members"][0]["status"] == "approved"
-    assert w.call("GET", "/me", None, vol)[1] == {"role": "volunteer", "name": "Asha",
+    assert w.call("GET", "/me", None, vol)[1] == {"role": "volunteer", "name": "Asha", "travel": "",
                                                   "org": "Goonj Dehradun", "coordinates": ""}
 
     assert w.call("POST", "/duty", {"onDuty": True, "lat": HERE[0] + .004, "lng": HERE[1]}, vol)[0] == 200

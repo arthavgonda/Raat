@@ -29,6 +29,12 @@ const ICONS = {
   pin: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.500a2.500 2.500 0 0 1 0 5z",
   plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z", minus: "M19 13H5v-2h14z", play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z",
   route: "M12 2 4.500 20.290l.71.71L12 18l6.790 3 .71-.71z",
+  walk: "M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7",
+  cycle: "M15.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM5 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5zm5.8-10 2.4-2.4.8.8c1.3 1.3 3 2.1 5.1 2.1V9c-1.5 0-2.7-.6-3.6-1.5l-1.9-1.9c-.5-.4-1-.6-1.6-.6s-1.1.2-1.4.6L7.8 8.4c-.4.4-.6.9-.6 1.4 0 .6.2 1.1.6 1.4L11 14v5h2v-6.2l-2.2-2.3zM19 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5z",
+  bike: "M20 11c-.18 0-.36.03-.53.05L17.41 9H20V6l-3.72 1.86L13.41 5H9v2h3.59l2 2H11l-4 2-2-2H0v2h4c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4l2 2h3l3.49-6.1 1.01 1.01C16.59 12.64 16 13.75 16 15c0 2.21 1.79 4 4 4s4-1.79 4-4-1.79-4-4-4zM4 17c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm16 0c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z",
+  car: "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
+  bell: "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
+  check: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
   share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A3 3 0 1 0 6 15c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z",
 };
 function icon(name, size = 22) {
@@ -114,6 +120,33 @@ function ballButton(ico, label, f) {
   const el = h("button", { className: "ball", type: "button", "aria-label": label, onclick: f }, ball.canvas, icon(ico, size * .3));
   el.style.width = el.style.height = size + "px";
   return [el, ball];
+}
+
+// ------------------------------------------------------------ scenes ---
+
+// Drawn for Raat (design/lottie). The player and each scene load only when a volunteer screen shows one,
+// so someone reporting never downloads them. If they can't load, the screen simply has no picture.
+const PLAYER = "vendor/lottie_light.min.js", SCENE = name => `lottie/${name}.json`;
+let player = null, playing = [];
+const loadPlayer = () => player ??= new Promise((done, fail) =>
+  document.head.append(h("script", { src: PLAYER, onload: () => done(window.lottie), onerror: () => { player = null; fail(); } })));
+
+/** Plays its intro once and then loops. With motion turned down it shows the end of the intro, still. */
+function lottie(name, size, { intro, loop } = {}) {
+  const box = h("div", { className: "anim", "aria-hidden": "true" });
+  box.style.width = box.style.height = size + "px";
+  Promise.all([loadPlayer(), fetch(SCENE(name)).then(r => r.ok ? r.json() : Promise.reject(r.status))]).then(([lib, data]) => {
+    if (!box.isConnected) return;
+    const a = lib.loadAnimation({ container: box, renderer: "svg", loop: false, autoplay: false, animationData: data });
+    playing.push(a);
+    const mark = n => data.markers?.find(m => m.cm === n), seg = m => [m.tm, m.tm + m.dr];
+    if (isCalm()) return a.goToAndStop(intro && mark(intro) ? mark(intro).tm + mark(intro).dr : 0, true);
+    const keepGoing = () => { a.loop = true; loop && mark(loop) ? a.playSegments(seg(mark(loop)), true) : a.goToAndPlay(0, true); };
+    if (!intro || !mark(intro)) return keepGoing();
+    a.addEventListener("complete", function once() { a.removeEventListener("complete", once); keepGoing(); });
+    a.playSegments(seg(mark(intro)), true);
+  }, () => box.remove());
+  return box;
 }
 
 /** Changes only what differs, so nothing on the page restarts. */
@@ -349,12 +382,42 @@ const screens = {
   },
 
   pending() {
-    return { top: [rising(t.pendingTitle(S.pending)), body(t.pendingBody, "soft"), note(t.pendingLeave)], bottom: [link(t.otherCode, core.otherCode)] };
+    return { top: [lottie("waiting", 170), rising(t.pendingTitle(S.pending)), body(t.pendingBody, "soft"), note(t.pendingLeave)], bottom: [link(t.otherCode, core.otherCode)] };
+  },
+
+  /**
+   * The volunteer introduction: welcome and language, details, then only what is still missing. Joining
+   * happens on the details page, so a wrong code is caught there; if the page closes after it, the pop-up asks the rest.
+   */
+  setup() {
+    const page = setupPages()[setupAt], dots = setupDots(), next = () => { setupAt++; draw(); };
+    if (page === "welcome") {
+      const langs = [["hi", "हिंदी"], ["en", "English"]].map(([l, label]) => Object.assign(choice(label, () => core.setLang(l)), { l }));
+      return {
+        top: [lottie("welcome", 220, { intro: "intro", loop: "loop" }), dots, rising(t.obWelcome), body(t.obWelcomeBody, "soft"),
+          h("p", { className: "note strong" }, t.obLanguage), h("div", { className: "choices" }, langs)],
+        bottom: [main(t.obStart, () => { setupAt = 1; draw(); })],
+        update() { langs.forEach(b => b.setAttribute("aria-pressed", String(S.lang === b.l))); },
+      };
+    }
+    if (page === "details") {
+      const s = screens.join();
+      return { ...s, top: [dots, ...s.top] };
+    }
+    if (page === "travel") {
+      const part = travelPart(true), go = main(t.obNext, next);
+      return { top: [lottie("coming", 160), dots, part.el], bottom: [go], update() { part.update(); go.disabled = !S.travel || S.busy; } };
+    }
+    if (page === "permissions") {
+      const part = permsPart(false, true);
+      return { top: [lottie("permissions", 160), dots, part.el], bottom: [main(t.obNext, next)], update: part.update };
+    }
+    return { top: [lottie("searching", 160), dots, howPart(true)], bottom: [main(t.obFinish, next)] };
   },
 
   /** The NGO's coordinator: tonight in their area, who may volunteer, and how many beds are free. */
   ngo() {
-    let sec = "tonight", sel = null, seen = null, peopleSeen = null, sheltersSeen = null, feedSeen = null, painted = 0;
+    let sec = "tonight", sel = null, seen = null, peopleSeen = null, sheltersSeen = null, feedSeen = null, startSeen = null, painted = 0;
     const off = new Set();  // kinds of report hidden from the map and the list
     const name = h("h1", { className: "mid" }), live = note("", "updated");
     const tab = (id, label) => {
@@ -374,7 +437,9 @@ const screens = {
       h("div", { className: "buckets", role: "group", "aria-label": t.showHide }, kinds), h("div", { className: "sums" }, onDuty, bedsFree));
     const map = chart(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
     const peopleBox = h("div", { className: "manage people-sec" }), sheltersBox = h("div", { className: "manage shelters-sec" });
-    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs))),
+    // First steps for a new NGO, at the top on a phone and in the left column on a wide screen.
+    const startBox = h("div", { className: "start-box" });
+    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs)), startBox),
       legend, map.el, feed, peopleBox, sheltersBox);
 
     // Volunteers: the join link, who is waiting, who is in.
@@ -406,6 +471,17 @@ const screens = {
       keep.hidden = true;
       return h("li", { className: "column" }, h("p", { className: "strong" }, s.name), h("div", { className: "row between" }, note(t.bedsFree), count),
         h("div", { className: "row between" }, note(t.bedsAge(s.ageMin), s.ageMin < 180 ? "" : "warn"), keep));
+    };
+
+    // A new NGO's first steps, ticked off as they happen, and gone once all three are done.
+    const started = o => {
+      const steps = [[o.shelters.length > 0, t.startShelter, () => { sec = "shelters"; sel = null; paint(); form.hidden = false; open.hidden = true; shelterName.focus(); }],
+        [o.members.length > 0, t.startLink, () => core.shareLink(t)],
+        [o.members.some(m => m.status !== "pending"), t.startApprove, () => { sec = "people"; sel = null; paint(); }]];
+      if (steps.every(([done]) => done)) return null;
+      return h("div", { className: "card start" }, h("h2", { className: "strong" }, t.startTitle), h("ol", { className: "checklist" },
+        steps.map(([done, label, f]) => h("li", { className: done ? "done" : "" }, icon(done ? "check" : "plus", 20),
+          done ? h("span", {}, label) : h("button", { type: "button", className: "link small", onclick: f }, label)))));
     };
 
     // Tonight: what needs a person first, then everything else. Or one report, in full.
@@ -460,6 +536,11 @@ const screens = {
         feedSeen = f;
         feed.replaceChildren(...[picked ? detail(o, picked) : queue(o, shown)].flat(2).filter(Boolean));
         feed.scrollTop = keep;
+      }
+      const st = JSON.stringify([o.shelters.length, o.members.map(m => m.status)]);
+      if (st !== startSeen) {
+        startSeen = st;
+        startBox.replaceChildren(...[started(o)].filter(Boolean));
       }
       const p = JSON.stringify([o.members, o.joinCode]);
       if (p !== peopleSeen) {
@@ -616,6 +697,83 @@ function timeline() {
   return el;
 }
 
+// -------------------------------------------------------- introduction ---
+
+let setupAt = null, setupAfter = null, putOff = false, sheet = null;
+
+/** The pages of the introduction. Those after joining are only what was missing then, fixed so none vanishes mid-answer. */
+function setupPages() {
+  setupAfter = core.joined() ? setupAfter ?? core.needs() : null;
+  setupAt ??= S.onboarded > 0 ? 1 : 0;
+  if (core.joined() && setupAt < 2) setupAt = 2;
+  return ["welcome", "details", ...setupAfter ?? []];
+}
+
+function setupDots() {
+  const n = core.joined() ? setupPages().length : 2 + core.needs().length;
+  return h("div", { className: "dots", role: "img", "aria-label": t.obStep(setupAt + 1, n) },
+    Array.from({ length: n }, (_, i) => h("i", { className: i <= setupAt ? "on" : "" })));
+}
+
+function choice(label, onclick, ico) {
+  return h("button", { type: "button", className: "choice" + (ico ? " tall" : ""), "aria-pressed": "false", onclick: e => { navigator.vibrate?.(12); onclick(e); } },
+    ico && icon(ico, 30), h("span", {}, label));
+}
+
+/** Saved as soon as it is picked: nothing is lost if they close the page on the next step. */
+function travelPart(big) {
+  const modes = ["foot", "cycle", "bike", "car"].map(m => Object.assign(choice(t.travelModes[m], () => S.busy || core.setTravel(m), { foot: "walk", cycle: "cycle", bike: "bike", car: "car" }[m]), { m }));
+  const reach = note("");
+  const el = h("div", { className: "stack" }, big ? rising(t.travelTitle) : h("h2", { className: "strong" }, t.travelTitle),
+    body(t.travelBody, big ? "soft" : "soft note"), h("div", { className: "choices" }, modes), reach);
+  return { el, update() {
+    modes.forEach(b => b.setAttribute("aria-pressed", String(S.travel === b.m)));
+    text(reach, S.travel ? t.travelReach(S.travel) : "");
+  } };
+}
+
+function permsPart(onlyMissing, big) {
+  const row = (key, ico, title, why, allow) => {
+    const state = h("span", { className: "state" }), ask = h("button", { type: "button", className: "allow", onclick: allow }, t.permAllow);
+    const el = h("div", { className: "perm" }, icon(ico, 26), h("div", { className: "what" }, h("b", {}, title), note(why), state), ask);
+    return { el, key, update() {
+      const now = S.perms[key];
+      el.hidden = now === "none" || (onlyMissing && now === "on");
+      hide(ask, now !== "ask");
+      text(state, now === "on" ? "✓ " + t.permOn : now === "off" ? t.permOff : "");
+      state.classList.toggle("warn", now === "off");
+    } };
+  };
+  const rows = [row("location", "pin", t.permLocation, t.permLocationWhy, core.allowLocation), row("notify", "bell", t.permNotify, t.permNotifyWhy, core.allowNotify)];
+  const el = h("div", { className: "stack" }, big && [rising(t.permsTitle), body(t.permsBody, "soft")], rows.map(r => r.el));
+  return { el, update() { rows.forEach(r => r.update()); } };
+}
+
+function howPart(big) {
+  const last = t.howSteps.length - 1;
+  return h("div", { className: "stack" }, big ? rising(t.howTitle) : h("h2", { className: "strong" }, t.howTitle),
+    h("ol", { className: "how" + (big ? "" : " small") }, t.howSteps.map((line, i) =>
+      h("li", { className: i === last ? "danger" : "" }, h("span", { className: "num", "aria-hidden": "true" }, i === last ? icon("call", 16) : String(i + 1)), h("span", {}, line)))));
+}
+
+/** For volunteers who joined on an older version: only what this version needs and they lack. Never over a request or a job. */
+function newSteps() {
+  const asking = core.needs(), travel = asking.includes("travel") && travelPart(false), perms = asking.includes("permissions") && permsPart(true, false);
+  const done = main(t.upDone, core.finishSetup), later = link(t.upLater, () => { putOff = true; core.finishSetup(); });
+  const el = h("dialog", { className: "sheet", "aria-label": t.upTitle },
+    h("div", { className: "scroll" }, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, t.upTitle), travel && [note(t.upBody), travel.el],
+      perms && [rule(), perms.el], asking.includes("how") && [rule(), howPart(false)]),
+    h("div", { className: "acts" }, done, later));
+  el.addEventListener("cancel", e => { e.preventDefault(); later.click(); });
+  document.body.append(el);
+  el.showModal();
+  return { el, update() {
+    travel?.update();
+    perms?.update();
+    done.disabled = S.busy || (asking.includes("travel") && !S.travel);
+  } };
+}
+
 // -------------------------------------------------------- which screen ---
 
 let beds = false, open = null;
@@ -628,7 +786,9 @@ function where() {
   if (S.duty.offer) return "offer";
   if (S.draft?.kind === "recording") return "listen";
   if (S.draft?.kind === "sending") return "send";
-  if (S.tab === "volunteer") return !S.member ? (S.pending ? "pending" : "join") : S.duty.job ? (beds ? "beds" : "job") : "duty";
+  // The introduction, until they have joined and been through what it still has to ask.
+  if (S.tab === "volunteer" && (!core.joined() || S.setup)) return "setup";
+  if (S.tab === "volunteer") return !S.member ? "pending" : S.duty.job ? (beds ? "beds" : "job") : "duty";
   if (S.tab === "ngo" && S.coordinator) return "ngo";
   if (S.draft) return "failed";
   return S.report ? (isEmergency(S.report) ? "emergency" : "track") : "ask";
@@ -668,7 +828,7 @@ function scene(here) {
       return { pattern: fromId(o.id), rows: at => Math.max(0, o.expiresAt - at) / 1000 / (o.offerSeconds ?? 60) * .74 * ROWS, space: .76 };
     }
     case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
-    case "join": case "pending": return { pattern: House, visible: .36 };
+    case "setup": case "pending": return { pattern: House, visible: .36 };
     case "ngo": return { pattern: House, visible: 0 };
     case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
     default: return { pattern: House, visible: S.typing ? .34 : 1 };
@@ -679,13 +839,20 @@ function draw() {
   t = words[S.lang];
   if (S.duty.job?.status !== "ARRIVED") beds = false;
   const here = where(), j = S.duty.job, o = S.duty.offer;
-  const key = [here, S.lang, S.coordinator, here === "join" && [S.joinCode, S.joinOrg], here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
+  if (here !== "setup" && !S.setup) setupAt = setupAfter = null;
+  if (here === "setup" && setupAt >= setupPages().length) {
+    setupAt = setupAfter = null;
+    return core.finishSetup();
+  }
+  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, setupAfter, S.joinCode, S.joinOrg], here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
     here === "job" && [j.id, j.status, j.shelter?.name, j.reports], here === "emergency" && S.report.id].join("|");
   const look = scene(here);
   stage.show(look);
   document.documentElement.style.setProperty("--clear", Math.max(64, stage.wide ? 64 : stage.height * (look.space ?? look.visible ?? 1) + 4) + "px");
   if (open?.key !== key) {
     stage.ball = null;
+    playing.forEach(a => a.destroy());
+    playing = [];
     const s = screens[here](), top = h("div", { className: "top" }, s.top.flat()), bottom = h("div", { className: "bottom" }, s.bottom.flat());
     const page = h("section", { className: "page" + (s.middle ? " middle" : "") }, top, bottom);
     const fade = () => top.style.setProperty("--fade", Math.min(44, Math.max(0, top.scrollHeight - top.clientHeight - top.scrollTop)) + "px");
@@ -718,6 +885,11 @@ function draw() {
   switcher.setAttribute("aria-expanded", String(!$("modes").hidden));
   if (switcher.hidden) $("modes").hidden = true;
   core.attend(t);
+  // Put off with "Later": asked again next visit if something needed is still missing.
+  const due = !putOff && (here === "duty" || here === "pending") && core.popUpDue();
+  if (due && !sheet) sheet = newSteps();
+  if (!due && sheet) { sheet.el.close(); sheet.el.remove(); sheet = null; }
+  sheet?.update();
 }
 
 $("language").onclick = () => core.setLang(S.lang === "hi" ? "en" : "hi");

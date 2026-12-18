@@ -24,12 +24,39 @@ export const S = {
   // pending: the NGO they joined, until its coordinator approves them. coordinator: the NGO they run.
   pending: saved("pending") ?? "", coordinator: saved("coord") ?? "", org: null, orgAt: 0, hours: 12, memberOrg: saved("memberOrg") ?? "",
   joinCode: (linkJoin ?? "").toUpperCase(), joinOrg: "",
+  // travel: foot, cycle, bike or car. onboarded: the last version of the introduction this browser went through.
+  // setup: joined just now, the rest of the introduction follows. known: the server has said who this is.
+  travel: saved("travel") ?? "", onboarded: +(saved("onboarded") ?? 0), setup: false, known: false,
+  // Each "on", "ask" (the browser will show its prompt), "off" (blocked in its settings) or "none" (not in this browser).
+  perms: { location: "ask", notify: "ask" },
   busy: false, notice: null, place: null, locating: false, blocked: false, micDenied: false, playing: false,
 };
 if (saved("report")) S.report = { id: saved("report"), status: "RECEIVED", timeline: [] };
 if (linkJoin) S.tab = "volunteer";
 if (linkCoord) S.tab = "ngo";
 export const metresBetween = (a, b) => metres(a, b);
+
+/**
+ * Raise this when the introduction gains a step. Volunteers who joined on an older version are then
+ * asked only for what they are missing, in a pop-up, instead of going through it all again.
+ */
+export const ONBOARDING_VERSION = 2;
+export const joined = () => S.member || !!S.pending;
+/** Checked again on every visit. Travel is needed for dispatch; the rest is asked once per version. */
+export function needs() {
+  const n = [];
+  if (!S.travel) n.push("travel");
+  // Blocked counts too: the page says where to turn it back on.
+  if (["ask", "off"].includes(S.perms.location) || ["ask", "off"].includes(S.perms.notify)) n.push("permissions");
+  if (S.onboarded < ONBOARDING_VERSION) n.push("how");
+  return n;
+}
+/** Someone who joined on an older version, with something missing: a pop-up, not the whole introduction. */
+export function popUpDue() {
+  if (!joined() || S.setup || !S.known) return false;
+  const n = needs();
+  return n.includes("travel") || (S.onboarded < ONBOARDING_VERSION && n.length > 0);
+}
 
 let listener = () => {};
 export const onChange = f => { listener = f; };
@@ -247,28 +274,57 @@ export function newReport() {
 // -------------------------------------------------------- volunteering ---
 
 export const join = (name, inviteCode, blankets, phone = "") => act(async () => {
-  const r = await ask("POST", "/volunteers", { name: name.trim(), inviteCode: inviteCode.trim(), blankets, phone: phone.trim() });
+  const r = await ask("POST", "/volunteers", { name: name.trim(), inviteCode: inviteCode.trim(), blankets, phone: phone.trim(), ...(S.travel && { travel: S.travel }) });
   const duty = { ...S.duty, name: name.trim(), blankets };
+  // The rest of the introduction carries on as pages.
   if (r.status === "pending") {
     save("pending", r.org);
-    return set({ pending: r.org, duty });
+    return set({ pending: r.org, duty, setup: true, known: true });
   }
   save("member", "1");
   save("pending", null);
-  set({ member: true, pending: "", duty });
+  set({ member: true, pending: "", duty, setup: true, known: true });
 });
+/** Saved on the server, where dispatch uses it for how far to ask them and when they would arrive. */
+export const setTravel = travel => act(async () => {
+  await ask("POST", "/profile", { travel });
+  save("travel", travel);
+  set({ travel });
+});
+/** The introduction, or the pop-up standing in for its new steps, is over. */
+export function finishSetup() {
+  save("onboarded", String(ONBOARDING_VERSION));
+  set({ onboarded: ONBOARDING_VERSION, setup: false });
+}
+
+/** What this browser lets Raat do, kept up to date as the person changes it. */
+let permsWatched = false;
+export async function checkPerms() {
+  const geo = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
+  if (geo && !permsWatched) { permsWatched = true; geo.onchange = checkPerms; }
+  const n = window.Notification?.permission;
+  set({ perms: {
+    location: !geo ? "ask" : geo.state === "granted" ? "on" : geo.state === "denied" ? "off" : "ask",
+    notify: !n ? "none" : n === "granted" ? "on" : n === "denied" ? "off" : "ask",
+  } });
+}
+export const allowLocation = () => { locate(); setTimeout(checkPerms, 1500); };
+export const allowNotify = () => window.Notification?.requestPermission().then(checkPerms);
 /** Joined one NGO and would rather use another code. */
 export const otherCode = () => set({ pending: "", joinCode: "", joinOrg: "" });
 
 /** What this browser may do, as the server sees it: approval and removal happen elsewhere. */
 async function whoAmI() {
   const me = await ask("GET", "/me"), member = me.role === "volunteer", pending = me.role === "pending" ? me.org : "";
+  // Chosen on another device, or in the app, counts too.
+  const travel = me.travel || S.travel;
+  save("travel", travel || null);
   save("member", member ? "1" : null);
   save("pending", pending || null);
   save("coord", me.coordinates || null);
   save("memberOrg", member && me.org || null);
   if (S.member && !member) set({ notice: "removed", duty: { ...S.duty, onDuty: false, offer: null, job: null } });
-  set({ member, pending, memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }) });
+  set({ member, pending, travel, known: true, memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }) });
 }
 
 // --------------------------------------------------------- coordinators ---
@@ -470,6 +526,7 @@ export async function poll() {
 export async function resume() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) watch(); });
   if ((await navigator.permissions?.query({ name: "geolocation" }).catch(() => null))?.state === "granted") locate();
+  await checkPerms();
   if (linkCoord) await act(async () => {
     const org = await ask("POST", "/coordinators", { token: linkCoord });
     save("coord", org.name);

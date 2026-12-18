@@ -4,7 +4,9 @@ import pathlib
 
 FILES = {p.name: p.read_bytes() for p in (pathlib.Path(__file__).parent / "files").glob("*")}
 TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "png": "image/png",
-         "woff2": "font/woff2", "webmanifest": "application/manifest+json", "txt": "text/plain; charset=utf-8"}
+         "woff2": "font/woff2", "webmanifest": "application/manifest+json", "txt": "text/plain; charset=utf-8",
+         "json": "application/json"}
+GZIPPED = {"lottie.js"} | {n for n in FILES if n.endswith(".json")}  # stored compressed by bundle_web.py
 
 
 def handler(evt, _ctx=None):
@@ -20,6 +22,8 @@ def handler(evt, _ctx=None):
         headers |= {"cache-control": "no-cache", "etag": FILES["etag"].decode()}
         if evt.get("headers", {}).get("if-none-match", "").removeprefix("W/") == headers["etag"]:
             return {"statusCode": 304, "headers": headers}
+        headers["content-encoding"] = "gzip"
+    if name in GZIPPED:
         headers["content-encoding"] = "gzip"
     if name == "sw.js":
         headers["service-worker-allowed"] = "/"

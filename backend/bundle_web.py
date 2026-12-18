@@ -10,6 +10,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 WEB = HERE.parent / "web"
 OUT = HERE / "build" / "site"
 LATER = ["sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"]  # fetched from /web/ when needed
+# Fetched only by volunteer screens, stored compressed: the player is 168 KB, about 47 KB gzipped.
+SCENES = sorted((WEB / "lottie").glob("*.json"))
 
 
 def replace(text, old, new):
@@ -47,7 +49,9 @@ def script():
             raise SystemExit(f"bundle_web: unsupported import or export in {name}")
         parts.append(f"const {done[name]} = (() => {{\n{code}\nreturn {{ {', '.join(names)} }};\n}})();")
     add("app.js")
-    return replace('"use strict";\n' + "\n".join(parts), 'register("sw.js")', 'register("web/sw.js", { scope: "/" })')
+    js = replace('"use strict";\n' + "\n".join(parts), 'register("sw.js")', 'register("web/sw.js", { scope: "/" })')
+    js = replace(js, '"vendor/lottie_light.min.js"', '"web/lottie.js"')
+    return replace(js, "`lottie/${name}.json`", "`web/${name}.json`")
 
 
 def main():
@@ -72,11 +76,15 @@ def main():
     page = replace(page, '<script type="module" src="js/app.js"></script>\n', "")
     page = replace(page, "</body>", f"<script>{js}</script>\n</body>")
     digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
-    page = replace(page, "default-src 'self';", f"default-src 'self'; script-src 'sha256-{digest}'; worker-src 'self'; font-src 'self' data:;")
+    page = replace(page, "default-src 'self';", f"default-src 'self'; script-src 'self' 'sha256-{digest}'; worker-src 'self'; font-src 'self' data:;")
     page = replace(page, 'href="manifest', 'href="web/manifest')
     page = replace(page, 'href="icon-', 'href="web/icon-')
     for name in LATER:
         shutil.copy(WEB / name, files)
+    (files / "lottie.js").write_bytes(gzip.compress((WEB / "vendor" / "lottie_light.min.js").read_bytes(), 9, mtime=0))
+    shutil.copy(WEB / "vendor" / "lottie-web-LICENSE.md", files / "lottie-web-LICENSE.txt")
+    for scene in SCENES:
+        (files / scene.name).write_bytes(gzip.compress(scene.read_bytes(), 9, mtime=0))
     manifest = files / "manifest.webmanifest"
     manifest.write_text(replace(manifest.read_text(), '"start_url": "./"', '"start_url": "/"'))
 

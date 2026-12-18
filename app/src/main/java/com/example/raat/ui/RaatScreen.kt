@@ -1,6 +1,8 @@
 package com.example.raat.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -67,14 +69,16 @@ interface Actions : ReportActions, VolunteerActions {
     override fun call112() {}
 }
 
-private enum class At { OFFER, LISTEN, SEND, JOIN, PENDING, JOB, DUTY, FAILED, EMERGENCY, TRACK, ASK }
+private enum class At { OFFER, LISTEN, SEND, SETUP, PENDING, JOB, DUTY, FAILED, EMERGENCY, TRACK, ASK }
 
 private fun at(s: State, volunteering: Boolean) = when {
     // Recording and an incoming request take the whole screen: nothing else matters then.
     s.duty.offer != null -> At.OFFER
     s.draft is Draft.Recording -> At.LISTEN
     s.draft is Draft.Sending -> At.SEND
-    volunteering && !s.isVolunteer -> if (s.pending.isNotEmpty()) At.PENDING else At.JOIN
+    // The introduction, until they have joined and been through what it still has to ask.
+    volunteering && (!s.joined || s.setup) -> At.SETUP
+    volunteering && !s.isVolunteer -> At.PENDING
     volunteering && s.duty.job != null -> At.JOB
     volunteering -> At.DUTY
     s.draft is Draft.Failed -> At.FAILED
@@ -103,7 +107,7 @@ private fun scene(at: At, s: State, typing: Boolean): Scene = when (at) {
         Scene(Pattern.of(o.id), { (o.expiresAt - it).coerceAtLeast(0) / 1000f / o.offerSeconds * .74f * Pattern.ROWS }, space = .76f)
     }
     At.JOB -> Scene(Pattern.of(s.duty.job!!.id), visible = .36f)
-    At.JOIN, At.PENDING -> Scene(Pattern.House, visible = .36f)
+    At.SETUP, At.PENDING -> Scene(Pattern.House, visible = .36f)
     At.DUTY -> Scene(Pattern.House, dye = if (s.duty.onDuty) 1f else 0f, wind = if (s.duty.onDuty) 1f else .35f)
 }
 
@@ -126,15 +130,18 @@ private fun progress(r: ReportView, now: Long): Float {
 @Composable
 fun RaatScreen(
     state: State, place: Place?, locationOn: Boolean, micDenied: Boolean, playing: Boolean,
-    volunteering: Boolean, setVolunteering: (Boolean) -> Unit, go: Actions,
+    volunteering: Boolean, setVolunteering: (Boolean) -> Unit, go: Actions, perms: Perms = Perms(),
 ) = CompositionLocalProvider(LocalStrings provides stringsFor(state.lang), LocalLang provides state.lang) {
     val here = at(state, volunteering)
+    // Put off with "Later": asked again next time the app opens, if something needed is still missing.
+    var later by rememberSaveable { mutableStateOf(false) }
+    val popUp = !later && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
     var typing by rememberSaveable { mutableStateOf(false) }
     val ground by animateColorAsState(if (here == At.EMERGENCY) Siren else Pine, tween(350), label = "ground")
     val scene = scene(here, state, typing)
     // Each step of a job or report stirs the cloth.
     val change = listOf(here, state.report?.status, state.duty.job?.status, state.duty.onDuty)
-    Surface(color = ground, contentColor = Wool) {
+    Surface(color = ground, contentColor = Wool) { Box {
         BlanketHost(scene, change) { blanket ->
             val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
             val clear by animateDpAsState(max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear")
@@ -151,7 +158,7 @@ fun RaatScreen(
                         At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go) }
                         At.LISTEN -> (s.draft as? Draft.Recording)?.let { ListeningScreen(it, go) }
                         At.SEND -> SendingScreen()
-                        At.JOIN -> JoinScreen(s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go)
+                        At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go, go::setLang)
                         At.PENDING -> PendingScreen(s.pending, go)
                         At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go) }
                         At.DUTY -> DutyScreen(s.duty, s.busy, go, s.memberOrg)
@@ -163,7 +170,10 @@ fun RaatScreen(
                 }
             }
         }
-    }
+        AnimatedVisibility(popUp, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
+            NewStepsSheet(state, perms, state.busy, go) { later = true; go.finishSetup() }
+        }
+    } }
 }
 
 /** Labels sewn onto the blanket: the name, a switch to the other side (when there is one), and the language. */

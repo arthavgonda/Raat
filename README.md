@@ -58,6 +58,32 @@ Volunteers see where vulnerable people sleep, so nobody gets in on their own:
   job they hold goes to the next volunteer.
 - "Stop this link and make a new one" retires a join code that has gone too far.
 - The invite code `deploy.sh` prints still lets you in directly. Keep it to yourself.
+- A new NGO's dashboard shows three first steps (add a shelter, share the join link, approve someone) until
+  all three are done.
+
+### The volunteer introduction
+
+Tapping Volunteer the first time opens five short pages, in the app and on the web:
+
+1. Welcome, and the language.
+2. Name, phone and code. This is where they join, so a wrong code is caught straight away.
+3. How they get around: on foot, cycle, scooter or motorbike, or car. Saved on the server, where it sets how far
+   away they are asked (2, 5, 15 and 15 km) and the arrival time they are given.
+4. Location and notifications, each with its reason. Skipped if both are already allowed.
+5. How a request works: up to three asked at once, the first yes goes, saying no is fine, call 112 first if
+   someone isn't breathing.
+
+Reporters see none of it: someone reporting a person in the cold should not wait.
+
+**After an update.** Volunteers who joined on an older version don't go through it again. Each time the app
+opens it checks what is missing, and a pop-up over the duty screen asks only that. Pages 3 to 5 count; a refused
+permission or "how it works" is asked once per version, and how they travel is asked until it is answered.
+When you add a question, add it to `needs()` in `ui/Onboarding.kt` and `web/js/core.js`, and raise
+`ONBOARDING_VERSION` in `Repo.kt` and `core.js`. To see the whole introduction again on a phone, clear the app's data.
+
+The pictures are Lottie animations drawn in code (`design/lottie/make.py`). The web loads the player and each
+picture only on volunteer screens, so reporters never download them. With animations turned off on the phone or
+in the browser, each shows one still frame.
 
 ## Who sees what
 
@@ -124,7 +150,7 @@ finger. It stops moving after 40 quiet seconds to save battery, and when the pho
 
 ## The web app
 
-Plain JavaScript with no framework. `bundle_web.py` packs the script, styles and Latin fonts into one 86 KB page, and
+Plain JavaScript with no framework. `bundle_web.py` packs the script, styles and Latin fonts into one 106 KB page, and
 a small function with no access to any data serves it from the API's own address.
 
 Browsers stop a page that is closed or asleep, so a volunteer has to keep it open to be asked. It holds the

@@ -1,5 +1,6 @@
 import base64
 import gzip
+import json
 import importlib.util
 import pathlib
 import re
@@ -81,3 +82,9 @@ def test_web_app_is_served_once_packed(tmp_path):
     for needed in set(re.findall(r"web/([\w.-]+)", html)):
         assert get(needed)["statusCode"] == 200, needed
     assert get("app.py")["statusCode"] == get("etag")["statusCode"] == get("../app.py")["statusCode"] == 404
+    # The volunteer screens' animations: fetched later, sent compressed.
+    unpack = lambda r: gzip.decompress(base64.b64decode(r["body"]))
+    assert "web/lottie.js" in html and b"loadAnimation" in unpack(get("lottie.js"))
+    for scene in ("welcome", "permissions", "waiting", "searching", "coming", "helped"):
+        r = get(scene + ".json")
+        assert r["headers"]["content-encoding"] == "gzip" and json.loads(unpack(r))["layers"], scene

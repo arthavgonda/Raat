@@ -19,9 +19,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.raat.ui.Actions
 import com.example.raat.ui.LocalCalm
+import com.example.raat.ui.Perms
 import com.example.raat.ui.RaatScreen
 import com.example.raat.ui.phoneIsCalm
 import com.example.raat.ui.theme.RaatTheme
@@ -31,14 +33,19 @@ class MainActivity : ComponentActivity(), Actions {
     private var locationOn by mutableStateOf(false)
     private var micDenied by mutableStateOf(false)
     private var playing by mutableStateOf(false)
+    private var perms by mutableStateOf(Perms())
     private var player: MediaPlayer? = null
+    private val asked by lazy { getSharedPreferences("asked", MODE_PRIVATE) }
 
-    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { locate() }
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        locate()
+        checkPerms()
+    }
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         micDenied = !it
         if (it) repo.startRecording()
     }
-    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkPerms() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,7 +58,7 @@ class MainActivity : ComponentActivity(), Actions {
             var volunteering by rememberSaveable { mutableStateOf(state.isVolunteer) }
             RaatTheme {
                 CompositionLocalProvider(LocalCalm provides phoneIsCalm()) {
-                    RaatScreen(state, place, locationOn, micDenied, playing, volunteering, { volunteering = it }, this)
+                    RaatScreen(state, place, locationOn, micDenied, playing, volunteering, { volunteering = it }, this, perms)
                 }
             }
         }
@@ -62,6 +69,7 @@ class MainActivity : ComponentActivity(), Actions {
         super.onStart()
         repo.visible = true
         locate()
+        checkPerms() // may have changed in settings while away
         repo.resume()
     }
 
@@ -86,6 +94,33 @@ class MainActivity : ComponentActivity(), Actions {
     private fun askToNotify() {
         if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+
+    private fun checkPerms() {
+        perms = Perms(repo.locator.allowed(), NotificationManagerCompat.from(this).areNotificationsEnabled())
+    }
+
+    /** Asks with Android's dialog while it will still show; after that only settings can change it. */
+    private fun ask(permission: String, launch: () -> Unit, settings: Intent) {
+        val first = !asked.getBoolean(permission, false)
+        if (first || shouldShowRequestPermissionRationale(permission)) {
+            asked.edit().putBoolean(permission, true).apply()
+            launch()
+        } else open(settings)
+    }
+
+    private val appSettings get() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+
+    override fun allowLocation() = ask(Manifest.permission.ACCESS_FINE_LOCATION, ::askForLocation, appSettings)
+
+    override fun allowNotify() = when {
+        Build.VERSION.SDK_INT >= 33 -> ask(Manifest.permission.POST_NOTIFICATIONS, ::askToNotify,
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        // Older Android grants it at install; if it is off, the person turned it off in settings.
+        else -> open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    override fun setTravel(mode: String) { repo.setTravel(mode) }
+    override fun finishSetup() = repo.finishSetup()
 
     private fun open(intent: Intent) {
         runCatching { startActivity(intent) }

@@ -56,6 +56,7 @@ def cells_covering(lat, lng, radius_m, precision):
     return sorted(cells)
 
 
-def eta_minutes(distance_m):
-    """Free estimate: winding streets, about 20 km/h on a two-wheeler."""
-    return max(2, round(float(distance_m) * 1.35 / 1000 / 20 * 60 + 2))
+def eta_minutes(distance_m, travel=None):
+    """Free estimate along winding streets, at the speed this volunteer travels (a two-wheeler if not known)."""
+    from . import config
+    return max(2, round(float(distance_m) * 1.35 / 1000 / config.travel(travel)[0] * 60 + 2))

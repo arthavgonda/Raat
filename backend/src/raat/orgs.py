@@ -178,7 +178,7 @@ def with_duty(members_):
             continue
         on = bool(d.get("onDuty")) and int(d.get("lastSeen", 0)) >= fresh
         m.update(onDuty=on, blankets=int(d.get("blankets", 0)), job=d.get("activeIncident", ""),
-                 asked=bool(d.get("offerIncident")))
+                 asked=bool(d.get("offerIncident")), travel=d.get("travel", ""))
         if on:
             m.update(lat=d["lat"], lng=d["lng"], seenMin=(store.now() - int(d["lastSeen"])) // 60)
         if "lat" in d:
