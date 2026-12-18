@@ -2,8 +2,8 @@
 
   AWS_PROFILE=raat-admin .venv/bin/python -m local.live_check [recording.m4a]
 
-One phone reports, two volunteers are asked at once, one ignores it, the other accepts, and the
-reporter sees it resolved. Costs about a cent.
+One phone reports, both volunteers nearby are asked at once, the further one taps first and gets it,
+the other's request goes away, and the reporter sees it resolved. Costs about a cent.
 """
 import base64
 import json
@@ -74,12 +74,11 @@ def main(recording):
         call("POST", "/reports", reporter, id=rep, lat=LAT, lng=LNG, accuracy=10, place="Test", **said)
         say("report sent")
 
-        offer = until("the nearest volunteer's phone buzzes", lambda: call("GET", "/duty", near)["offer"], 120)
-        say("  says:", offer["summaryEn"], "|", offer["summaryHi"], "|", offer["urgency"])
-        call("GET", "/duty", far)["offer"] and sys.exit("the second volunteer was asked too early")
-        until("no answer, so the second volunteer is asked", lambda: call("GET", "/duty", far)["offer"], 120)
+        offer = until("both volunteers' phones buzz together", lambda: call("GET", "/duty", far)["offer"] and call("GET", "/duty", near)["offer"], 120)
+        say("  says:", offer["summaryEn"], "|", offer["summaryHi"], "|", offer["urgency"], "| asked together:", offer.get("askedTogether"))
         job = call("POST", f"/jobs/{rep}/accept", far)["job"]
-        say("the second volunteer accepts")
+        say("the further volunteer taps first and gets it")
+        until("the other volunteer's request goes away", lambda: not call("GET", "/duty", near)["offer"], 30)
         if job["audioUrl"]:
             with urllib.request.urlopen(job["audioUrl"], timeout=30) as r:
                 say(f"the recording plays: {len(r.read())} bytes, {r.headers['content-type']}")
