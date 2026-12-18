@@ -1,0 +1,486 @@
+// Everything the page knows and does, apart from drawing it. The same rules as Repo.kt.
+import { WEAVE_ROWS } from "./knit.js";
+
+// ?phone=2 is a second, separate phone in another tab: handy for showing a demo on one computer.
+const SELF = "raat" + (new URLSearchParams(location.search).get("phone") ?? "") + ".";
+const saved = key => localStorage.getItem(SELF + key);
+const save = (key, value) => value === null ? localStorage.removeItem(SELF + key) : localStorage.setItem(SELF + key, value);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+export const MAX_SECONDS = 30;
+
+// Links people are sent: ?join=CODE to volunteer with an NGO, ?coord=LINK for its coordinator (works once).
+// Taken off the address at once, so the coordinator link isn't left in the history.
+const params = new URLSearchParams(location.search), linkJoin = params.get("join"), linkCoord = params.get("coord");
+if (linkJoin || linkCoord) {
+  params.delete("join");
+  params.delete("coord");
+  history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
+}
+
+export const S = {
+  lang: saved("lang") ?? (navigator.languages.some(l => /^hi|-IN$/i.test(l)) ? "hi" : "en"),
+  tab: saved("tab") ?? "report", typing: false, draft: null, report: null, weave: JSON.parse(saved("weave") ?? "[]"),
+  member: saved("member") === "1", duty: { onDuty: false, blankets: 1, offer: null, job: null },
+  // pending: the NGO they joined, until its coordinator approves them. coordinator: the NGO they run.
+  pending: saved("pending") ?? "", coordinator: saved("coord") ?? "", org: null, orgAt: 0, hours: 12, memberOrg: saved("memberOrg") ?? "",
+  joinCode: (linkJoin ?? "").toUpperCase(), joinOrg: "",
+  busy: false, notice: null, place: null, locating: false, blocked: false, micDenied: false, playing: false,
+};
+if (saved("report")) S.report = { id: saved("report"), status: "RECEIVED", timeline: [] };
+if (linkJoin) S.tab = "volunteer";
+if (linkCoord) S.tab = "ngo";
+export const metresBetween = (a, b) => metres(a, b);
+
+let listener = () => {};
+export const onChange = f => { listener = f; };
+export const set = changes => { Object.assign(S, changes); listener(); };
+const duty = changes => set({ duty: { ...S.duty, ...changes } });
+export const finished = r => r.status === "RESOLVED" || r.status === "UNFILLED";
+// An NGO can ask volunteers again about someone nobody went to, so keep an eye on those for a few hours.
+const settled = r => r.status === "RESOLVED" || (r.status === "UNFILLED" && Date.now() / 1000 - (r.timeline[0]?.t ?? 0) > 3 * 3600);
+/** Who this browser can be: everyone reports, anyone may volunteer, and a coordinator runs their NGO. */
+export const modes = () => ["report", "volunteer", ...(S.coordinator ? ["ngo"] : [])];
+
+// ------------------------------------------------------------- network ---
+
+/** The server answered, and said no. Anything else that fails is a lost connection. */
+class Refused extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
+
+async function call(method, path, body) {
+  const headers = { ...(body && { "content-type": "application/json" }), ...(saved("token") && { authorization: "Bearer " + saved("token") }) };
+  const r = await fetch(path, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(35000) });
+  const json = await r.json().catch(() => null);
+  if (r.ok && json) return json;
+  if (!json?.error || r.status === 500) throw new Error("HTTP " + r.status);
+  throw new Refused(r.status, json.error);
+}
+
+let registering = null;
+const register = () => registering ??= (async () => {
+  if (!saved("token")) save("token", (await call("POST", "/devices", {})).token);
+})().finally(() => { registering = null; });
+
+async function ask(method, path, body) {
+  await register();
+  try {
+    return await call(method, path, body);
+  } catch (e) {
+    if (e.status !== 401) throw e;
+    // The server no longer knows this browser. Start again as a new one.
+    save("token", null);
+    ["member", "pending", "coord", "memberOrg"].forEach(k => save(k, null));
+    set({ member: false, pending: "", coordinator: "", org: null, duty: { onDuty: false, blankets: 1, offer: null, job: null } });
+    await register();
+    return call(method, path, body);
+  }
+}
+
+let revision = 0; // bumped by every action, so a poll that started earlier cannot undo it
+
+async function act(work) {
+  if (S.busy) return;
+  revision++;
+  set({ busy: true, notice: null });
+  try {
+    await work();
+  } catch (e) {
+    const notice = { taken: "taken", expired: "expired", not_yours: "expired", bad_invite: "badInvite", bad_phone: "badPhone",
+      already_volunteer: "alreadyVolunteer", bad_link: "badLink", not_a_coordinator: "notCoordinator", not_found: "gone",
+      not_unfilled: "alreadyAsking" }[e.code] ?? "offline";
+    set({ notice, duty: { ...S.duty, offer: null } });
+  } finally {
+    revision++;
+    set({ busy: false });
+  }
+  watch();
+}
+
+// ------------------------------------------------------------ location ---
+
+let watcher = null;
+export function locate() {
+  if (watcher !== null || !navigator.geolocation) return;
+  set({ locating: true, blocked: false });
+  watcher = navigator.geolocation.watchPosition(({ coords: c, timestamp }) => {
+    const old = S.place;
+    if (old && timestamp - old.at < 20000 && c.accuracy > old.accuracy) return;
+    set({ locating: false, place: { lat: c.latitude, lng: c.longitude, accuracy: Math.round(c.accuracy), at: timestamp } });
+  }, e => {
+    if (e.code === e.PERMISSION_DENIED) {
+      navigator.geolocation.clearWatch(watcher);
+      watcher = null;
+      set({ locating: false, blocked: true });
+    }
+  }, { enableHighAccuracy: true, maximumAge: 10000 });
+}
+
+async function placeWithin(ms) {
+  locate();
+  for (const end = Date.now() + ms; !S.place && !S.blocked && Date.now() < end;) await wait(150);
+  return S.place;
+}
+
+function metres(a, b) {
+  const rad = Math.PI / 180, h = Math.sin((b.lat - a.lat) * rad / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+
+// ------------------------------------------------------------ speaking ---
+
+let tape = null, pending = null;
+let sound = null;
+/** Browsers only allow sound after a tap, so every tap that may need it later calls this. */
+function unlock() {
+  sound ??= new (window.AudioContext ?? window.webkitAudioContext)();
+  if (sound.state === "suspended") sound.resume();
+}
+
+export async function speak() {
+  if (tape || S.draft) return;
+  unlock();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: false } });
+  } catch {
+    return set({ micDenied: true });
+  }
+  set({ micDenied: false });
+  locate();
+  const kind = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(t => MediaRecorder.isTypeSupported(t));
+  const recorder = new MediaRecorder(stream, { mimeType: kind, audioBitsPerSecond: 32000 });
+  const parts = [], meter = sound.createAnalyser(), wave = new Float32Array(1024), began = Date.now(), weave = [];
+  meter.fftSize = 1024;
+  sound.createMediaStreamSource(stream).connect(meter);
+  recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  recorder.start(1000);
+  let loudest = .5;
+  const timer = setInterval(() => {
+    const seconds = (Date.now() - began) / 1000;
+    meter.getFloatTimeDomainData(wave);
+    const level = Math.min(1, Math.sqrt(wave.reduce((m, v) => Math.max(m, Math.abs(v)), 0)));
+    loudest = Math.max(loudest * .9, level);
+    if (weave.length <= seconds * WEAVE_ROWS / MAX_SECONDS) weave.push(.12 + .95 * loudest);
+    set({ draft: { kind: "recording", began, level }, weave: [...weave] });
+    if (seconds >= MAX_SECONDS) finishSpeaking();
+  }, 70);
+  tape = {
+    stop: () => new Promise(done => {
+      clearInterval(timer);
+      recorder.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        done({ blob: new Blob(parts, { type: kind }), seconds: Math.ceil((Date.now() - began) / 1000) });
+      };
+      recorder.stop();
+    }),
+  };
+  set({ draft: { kind: "recording", began, level: 0 }, weave: [] });
+}
+
+export async function finishSpeaking() {
+  if (!tape) return;
+  const t = tape;
+  tape = null;
+  set({ draft: { kind: "sending" } });
+  const { blob, seconds } = await t.stop();
+  if (blob.size < 500) return set({ draft: { kind: "failed", why: "MIC" } });
+  const audio = await new Promise(done => {
+    const r = new FileReader();
+    r.onload = () => done(r.result.slice(r.result.indexOf(",") + 1));
+    r.readAsDataURL(blob);
+  });
+  submit({ id: crypto.randomUUID(), audio, audioSeconds: Math.min(MAX_SECONDS, seconds) });
+}
+
+export async function cancelSpeaking() {
+  const t = tape;
+  tape = null;
+  await t?.stop();
+  set({ draft: null });
+}
+
+export function sendText(text) {
+  set({ weave: [], typing: false });
+  submit({ id: crypto.randomUUID(), text: text.trim() });
+}
+
+export const retry = () => pending ? submit(pending) : set({ draft: null });
+export const discard = () => { pending = null; set({ draft: null }); };
+
+async function submit(report) {
+  pending = report;
+  set({ draft: { kind: "sending" } });
+  const why = await send(report);
+  if (why) set({ draft: { kind: "failed", why } });
+}
+
+async function send(report) {
+  if (S.blocked) S.blocked = false; // they may have allowed it since
+  const at = await placeWithin(20000);
+  if (!at) return "LOCATION";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      // Same id every time, so a lost reply can't create a second report.
+      await ask("POST", "/reports", { ...report, lat: at.lat, lng: at.lng, accuracy: at.accuracy });
+      pending = null;
+      save("report", report.id);
+      save("weave", JSON.stringify(S.weave));
+      revision++;
+      set({ draft: null, report: { id: report.id, status: "RECEIVED", timeline: [], lat: at.lat, lng: at.lng } });
+      watch();
+      return null;
+    } catch (e) {
+      if (e instanceof Refused) return { daily_limit: "LIMIT", busy: "BUSY", bad_audio: "MIC", empty: "MIC" }[e.code] ?? "NETWORK";
+      await wait(1500 * (attempt + 1));
+    }
+  }
+  return "NETWORK";
+}
+
+export const volunteerToo = () => act(async () => set({ report: await ask("POST", `/reports/${S.report.id}/volunteer`, {}) }));
+export function newReport() {
+  revision++;
+  save("report", null);
+  set({ report: null });
+}
+
+// -------------------------------------------------------- volunteering ---
+
+export const join = (name, inviteCode, blankets, phone = "") => act(async () => {
+  const r = await ask("POST", "/volunteers", { name: name.trim(), inviteCode: inviteCode.trim(), blankets, phone: phone.trim() });
+  const duty = { ...S.duty, name: name.trim(), blankets };
+  if (r.status === "pending") {
+    save("pending", r.org);
+    return set({ pending: r.org, duty });
+  }
+  save("member", "1");
+  save("pending", null);
+  set({ member: true, pending: "", duty });
+});
+/** Joined one NGO and would rather use another code. */
+export const otherCode = () => set({ pending: "", joinCode: "", joinOrg: "" });
+
+/** What this browser may do, as the server sees it: approval and removal happen elsewhere. */
+async function whoAmI() {
+  const me = await ask("GET", "/me"), member = me.role === "volunteer", pending = me.role === "pending" ? me.org : "";
+  save("member", member ? "1" : null);
+  save("pending", pending || null);
+  save("coord", me.coordinates || null);
+  save("memberOrg", member && me.org || null);
+  if (S.member && !member) set({ notice: "removed", duty: { ...S.duty, onDuty: false, offer: null, job: null } });
+  set({ member, pending, memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }) });
+}
+
+// --------------------------------------------------------- coordinators ---
+
+const coordinate = (method, path, body) => act(async () => set({ org: await ask(method, path, body), orgAt: Date.now() }));
+export const askAgain = id => coordinate("POST", `/org/reports/${id}/again`, {});
+export const setHours = hours => { set({ hours }); watch(); };
+export const approve = id => coordinate("POST", `/org/members/${id}/approve`, {});
+export const removeMember = id => coordinate("POST", `/org/members/${id}/remove`, {});
+export const newJoinCode = () => coordinate("POST", "/org/code", {});
+export const shelterBeds = (id, beds) => coordinate("POST", `/org/shelters/${id}/beds`, { beds });
+export const addShelter = (name, beds, phone) => act(async () => {
+  const at = await placeWithin(15000);
+  if (!at) return set({ notice: "needLocation" });
+  set({ org: await ask("POST", "/org/shelters", { name: name.trim(), beds, phone: phone.trim(), lat: at.lat, lng: at.lng }), orgAt: Date.now() });
+});
+export const joinLink = () => `${location.origin}/?join=${S.org.joinCode}`;
+export async function shareLink(t) {
+  const url = joinLink();
+  try {
+    if (navigator.share) return await navigator.share({ title: t.shareTitle(S.org.name), text: t.shareText(S.org.name), url });
+  } catch (e) {
+    if (e.name === "AbortError") return;
+  }
+  await navigator.clipboard?.writeText(url).catch(() => {});
+  set({ notice: "copied" });
+}
+export function openTab(tab) {
+  save("tab", tab);
+  set({ tab });
+  watch();
+}
+
+export const setBlankets = n => duty({ blankets: Math.min(50, Math.max(0, n)) });
+let sentFrom = null;
+
+export const setDuty = on => {
+  if (on) {
+    unlock();
+    if (window.Notification?.permission === "default") Notification.requestPermission();
+  }
+  return act(async () => {
+    if (!on) {
+      await ask("POST", "/duty", { onDuty: false });
+      return duty({ onDuty: false, offer: null });
+    }
+    const at = await placeWithin(15000);
+    if (!at) return set({ notice: "needLocation" });
+    await ask("POST", "/duty", { onDuty: true, lat: at.lat, lng: at.lng, blankets: S.duty.blankets });
+    sentFrom = at;
+    duty({ onDuty: true });
+  });
+};
+
+export const accept = () => act(async () => {
+  const { job } = await ask("POST", `/jobs/${S.duty.offer.id}/accept`, {});
+  duty({ offer: null, job });
+  openTab("volunteer");
+});
+export const decline = () => act(async () => {
+  await ask("POST", `/jobs/${S.duty.offer.id}/decline`, {});
+  duty({ offer: null });
+});
+const job = name => act(async () => duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/${name}`, {})).job }));
+export const arrived = () => job("arrived");
+export const shelterFull = () => job("shelter-full");
+export const resolve = (outcome, bedsLeft) => act(async () => {
+  await ask("POST", `/jobs/${S.duty.job.id}/resolve`, { outcome, ...(bedsLeft !== undefined && { bedsLeft }) });
+  hush();
+  const used = outcome === "BLANKET" || outcome === "SHELTER" ? 1 : 0;
+  duty({ job: null, blankets: Math.max(0, S.duty.blankets - used) });
+});
+export const release = () => act(async () => {
+  await ask("POST", `/jobs/${S.duty.job.id}/release`, {});
+  hush();
+  duty({ job: null });
+});
+
+let player = null;
+export function play(url) {
+  if (player) return hush();
+  player = new Audio(url);
+  player.onended = hush;
+  player.onerror = () => { hush(); set({ notice: "cantPlay" }); };
+  player.play().catch(() => {});
+  set({ playing: true });
+}
+function hush() {
+  player?.pause();
+  player = null;
+  if (S.playing) set({ playing: false });
+}
+
+// ------------------------------------------------------------- ringing ---
+
+let ringing = null;
+function chime() {
+  navigator.vibrate?.([350, 150, 350, 150, 600]);
+  if (sound?.state !== "running") return;
+  [[659, 0], [880, .18], [659, .36], [988, .54]].forEach(([hz, at]) => {
+    const tone = sound.createOscillator(), loud = sound.createGain(), t = sound.currentTime + at;
+    tone.type = "triangle";
+    tone.frequency.value = hz;
+    loud.gain.setValueAtTime(0, t);
+    loud.gain.linearRampToValueAtTime(.5, t + .02);
+    loud.gain.exponentialRampToValueAtTime(.001, t + .34);
+    tone.connect(loud).connect(sound.destination);
+    tone.start(t);
+    tone.stop(t + .36);
+  });
+}
+
+let rung = null, awake = null;
+/** Keeps the bell, the notification and the screen in step with what is being asked. */
+export async function attend(t) {
+  const offer = S.duty.offer;
+  if (offer && !ringing) { chime(); ringing = setInterval(chime, 2600); }
+  if (!offer && ringing) { clearInterval(ringing); ringing = null; navigator.vibrate?.(0); }
+  if (offer && rung !== offer.id) {
+    rung = offer.id;
+    if (document.hidden && window.Notification?.permission === "granted") {
+      const r = await navigator.serviceWorker?.ready;
+      r?.showNotification(t.offerTitle, { body: S.lang === "hi" ? offer.summaryHi : offer.summaryEn, tag: "offer", requireInteraction: true, icon: "icon-192.png" });
+    }
+  }
+  if (!offer && rung) { rung = null; (await navigator.serviceWorker?.ready)?.getNotifications({ tag: "offer" }).then(l => l.forEach(n => n.close())); }
+  const need = S.duty.onDuty || S.draft?.kind === "recording";
+  if (need && !awake && !document.hidden && navigator.wakeLock) {
+    awake = true;
+    awake = await navigator.wakeLock.request("screen").catch(() => null);
+    awake?.addEventListener("release", () => { awake = null; });
+  } else if (!need && awake?.release) awake.release();
+}
+
+// ------------------------------------------------------------ watching ---
+
+let timer = null, polling = false;
+const needed = () => (S.report && !settled(S.report)) || (S.member && (S.duty.onDuty || S.duty.job))
+  || S.pending || (S.tab === "ngo" && S.coordinator);
+
+/** Polls while there is something to wait for. */
+export function watch(soon = 0) {
+  clearTimeout(timer);
+  if (needed()) timer = setTimeout(async () => watch(await poll() * 1000), soon);
+}
+
+export async function poll() {
+  if (polling) return 1;
+  polling = true;
+  const at = revision, waits = [];
+  try {
+    if (S.report && !settled(S.report)) {
+      try {
+        const r = await ask("GET", "/reports/" + S.report.id);
+        if (at === revision) set({ report: r });
+        waits.push(r.status === "UNFILLED" ? 60 : r.pollAfter);
+      } catch (e) {
+        if (e.status === 404 && at === revision) newReport();
+        else if (!(e instanceof Refused)) throw e;
+      }
+    }
+    if (S.pending) {  // waiting to be approved
+      await whoAmI();
+      waits.push(S.member ? 1 : 20);
+    }
+    if (S.tab === "ngo" && S.coordinator && !document.hidden) {
+      const org = await ask("GET", "/org?hours=" + S.hours);
+      if (at === revision) set({ org, orgAt: Date.now() });
+      waits.push(15);
+    }
+    if (S.member) {
+      if (S.duty.onDuty && S.place && (!sentFrom || metres(sentFrom, S.place) > 300)) {
+        const p = S.place;
+        await ask("POST", "/duty", { onDuty: true, lat: p.lat, lng: p.lng, blankets: S.duty.blankets });
+        sentFrom = p;
+      }
+      const d = await ask("GET", "/duty");
+      if (d.offer) d.offer.expiresAt = Date.now() + d.offer.secondsLeft * 1000;
+      // While off duty the number on screen is ahead of the server.
+      if (at === revision) set({ duty: d.onDuty || d.job ? d : { ...d, blankets: S.duty.blankets } });
+      if (d.notice === "taken") set({ notice: "taken" });  // asked with others, and one of them is going
+      waits.push(d.pollAfter);
+    }
+    if (S.notice === "offline") set({ notice: null });
+  } catch (e) {
+    if (e instanceof Refused) {
+      if (e.code?.startsWith("not_a_")) await whoAmI().catch(() => {});  // removed by the NGO, or no longer coordinating
+      return 15;
+    }
+    set({ notice: "offline" });
+    return 8;
+  } finally {
+    polling = false;
+  }
+  return Math.min(...waits.filter(w => w > 0), 10);
+}
+
+/** On opening the page: pick up whatever was going on before. */
+export async function resume() {
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) watch(); });
+  if ((await navigator.permissions?.query({ name: "geolocation" }).catch(() => null))?.state === "granted") locate();
+  if (linkCoord) await act(async () => {
+    const org = await ask("POST", "/coordinators", { token: linkCoord });
+    save("coord", org.name);
+    save("tab", "ngo");
+    set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo" });
+  });
+  if (S.joinCode) ask("GET", "/orgs/" + S.joinCode).then(o => set({ joinOrg: o.name }), () => set({ joinCode: "" }));
+  if (S.member || S.pending || S.coordinator) await whoAmI().catch(() => {});
+  if (S.member) await poll();
+  if (S.duty.onDuty) locate();
+  watch();
+}
+
+export const setLang = lang => { save("lang", lang); set({ lang }); };

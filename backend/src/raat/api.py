@@ -1,0 +1,561 @@
+"""HTTP API behind an API Gateway HTTP API. Light imports keep polls cheap."""
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import re
+import secrets
+
+import boto3
+from botocore.config import Config
+
+from . import config, geo, orgs, routes, rules, store, worker
+
+log = logging.getLogger()
+log.setLevel(logging.INFO)
+ID = re.compile(r"^[A-Za-z0-9-]{8,40}$")
+OUTCOMES = ("BLANKET", "SHELTER", "REFUSED", "NOT_FOUND")
+
+
+class Http(Exception):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status, self.code = status, code
+
+
+def sha(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def _float(body, key, lo, hi):
+    try:
+        v = float(body[key])
+    except (KeyError, TypeError, ValueError):
+        raise Http(400, f"bad_{key}")
+    if not lo <= v <= hi:
+        raise Http(400, f"bad_{key}")
+    return v
+
+
+def _int(v, lo, hi, name):
+    try:
+        return min(hi, max(lo, int(v)))
+    except (TypeError, ValueError):
+        raise Http(400, f"bad_{name}")
+
+
+def _clean(v, limit):
+    return " ".join(str(v or "").split())[:limit]
+
+
+def device(headers):
+    """Bearer <deviceId>.<secret>. Only the hash of the secret is stored."""
+    raw = headers.get("authorization", "").removeprefix("Bearer ").strip()
+    dev_id, _, secret = raw.partition(".")
+    if not ID.match(dev_id) or not secret:
+        raise Http(401, "unauthorized")
+    item = store.get("DEV", dev_id, consistent=False) or store.get("DEV", dev_id)
+    if not item or not hmac.compare_digest(item["secretHash"], sha(secret)):
+        raise Http(401, "unauthorized")
+    return {**item, "id": dev_id}
+
+
+def volunteer(me):
+    if me.get("role") != "volunteer":
+        raise Http(403, "not_a_volunteer")
+    return me
+
+
+# ------------------------------------------------------------- devices ---
+
+def register(_me, _body, _id):
+    dev_id, secret = secrets.token_hex(8), secrets.token_urlsafe(24)
+    store.put_new({"pk": f"DEV#{dev_id}", "sk": "META", "secretHash": sha(secret),
+                   "role": "reporter", "createdAt": store.now()})
+    return {"token": f"{dev_id}.{secret}"}
+
+
+def become_volunteer(me, body, _id):
+    """Codes keep strangers from seeing where vulnerable people are. An NGO's join code
+    only puts the person in line for that NGO's coordinator; the operator's own code is
+    for the operator."""
+    code = _clean(body.get("inviteCode"), 40).upper()
+    name = _clean(body.get("name"), 40)
+    blankets = _int(body.get("blankets", 1), 0, 50, "blankets")
+    org = orgs.by_code(code)
+    if org:
+        if not name:
+            raise Http(400, "bad_name")
+        if me.get("role") == "volunteer":
+            if me.get("orgId") == org["id"]:
+                return {"status": "volunteer", "org": org["name"]}
+            raise Http(409, "already_volunteer")
+        number = orgs.phone(body.get("phone"))
+        if not number:
+            raise Http(400, "bad_phone")
+        orgs.join(me, org, name, number)
+        store.update("DEV", me["id"], "SET blankets = :b", {":b": blankets})
+        return {"status": "pending", "org": org["name"]}
+    if not config.INVITE_SHA256 or not hmac.compare_digest(sha(code), config.INVITE_SHA256):
+        raise Http(403, "bad_invite")
+    if not name:
+        raise Http(400, "bad_name")
+    store.update("DEV", me["id"], "SET #r = :r, #n = :n, blankets = :b, onDuty = :f",
+                 {":r": "volunteer", ":n": name, ":f": False, ":b": blankets},
+                 {"#r": "role", "#n": "name"})
+    return {"ok": True, "status": "volunteer", "org": ""}
+
+
+def who_am_i(me, _body, _id):
+    """What this phone may do. Pending: joined an NGO that has not approved them yet."""
+    org = me.get("orgId") and orgs.get(me["orgId"])
+    coord = me.get("coordOf") and orgs.get(me["coordOf"])
+    still = coord and me["id"] in (coord.get("coordinators") or ())
+    return {"role": me.get("role", "reporter"), "name": me.get("name", ""),
+            "org": org["name"] if org else "", "coordinates": coord["name"] if still else ""}
+
+
+def org_by_code(_me, _body, code):
+    """The name on a join link, so people know whom they are joining."""
+    org = orgs.by_code(code)
+    if not org:
+        raise Http(404, "not_found")
+    return {"name": org["name"]}
+
+
+# --------------------------------------------------------- coordinators ---
+
+def become_coordinator(me, body, _id):
+    org = orgs.claim(me["id"], body.get("token"))
+    if not org:
+        raise Http(403, "bad_link")
+    return org_view({**me, "coordOf": org["id"]}, None, None)
+
+
+def coordinator(me):
+    org = me.get("coordOf") and orgs.get(me["coordOf"])
+    if not org or me["id"] not in (org.get("coordinators") or ()):
+        raise Http(403, "not_a_coordinator")
+    return org
+
+
+def org_view(me, body, _id):
+    """Everything the coordinator's dashboard shows: one call, polled while it is open."""
+    org = coordinator(me)
+    hours = 168 if str((body or {}).get("hours")) == "168" else 12
+    members, shelters = orgs.members(org["id"]), orgs.shelters(org)
+    points = orgs.area(shelters, orgs.with_duty(members))
+    names = {m["id"]: m["name"] for m in members}
+    return {"id": org["id"], "name": org["name"], "joinCode": org["joinCode"], "members": members,
+            "shelters": shelters, "hours": hours, "hasArea": bool(points), "now": store.now(),
+            "reports": [report_card(inc, names) for inc in orgs.reports(points, hours)]}
+
+
+def report_card(inc, ours):
+    """A report as the NGO sees it. Nothing about who made it."""
+    vol = inc.get("claimedBy", "")
+    return {"id": inc["id"], "status": inc["status"], "outcome": inc.get("outcome", ""), "urgency": inc["urgency"],
+            "lat": inc["lat"], "lng": inc["lng"], "place": inc.get("place", ""), **said(inc),
+            "summaryEn": inc["summaryEn"], "summaryHi": inc["summaryHi"], "createdAt": inc["createdAt"],
+            "reports": inc.get("reports", 1), "asking": len(inc.get("asking") or ()),
+            "volunteerName": inc.get("volunteerName", ""), "volunteerId": vol if vol in ours else "",
+            "otherGroup": bool(vol) and vol not in ours, "etaMin": inc.get("etaMin"), "claimedAt": inc.get("claimedAt"),
+            "timeline": [{k: e[k] for k in ("t", "code", "name", "n", "outcome") if k in e} for e in inc.get("timeline", [])]}
+
+
+def ask_again(me, _body, inc_id):
+    """Nobody went. Later in the night more volunteers may be on duty: try them."""
+    org = coordinator(me)
+    inc = store.get("INC", inc_id)
+    points = orgs.area(orgs.shelters(org), orgs.with_duty(orgs.members(org["id"])))
+    if not inc or not orgs.in_area(points, inc):
+        raise Http(404, "not_found")
+    if not store.reopen(inc, org["name"]):
+        raise Http(409, "not_unfilled")
+    start(f"{inc_id}-again-{store.now()}", {"resume": True, "reportId": inc_id, "incidentId": inc_id})
+    return org_view(me, {}, None)
+
+
+def approve_member(me, _body, dev_id):
+    if not orgs.approve(coordinator(me)["id"], dev_id):
+        raise Http(404, "not_found")
+    return org_view(me, None, None)
+
+
+def remove_member(me, _body, dev_id):
+    if not orgs.remove(coordinator(me)["id"], dev_id):
+        raise Http(404, "not_found")
+    return org_view(me, None, None)
+
+
+def new_join_code(me, _body, _id):
+    orgs.new_join_code(coordinator(me)["id"])
+    return org_view(me, None, None)
+
+
+def add_shelter(me, body, _id):
+    org = coordinator(me)
+    name = _clean(body.get("name"), 60)
+    if not name:
+        raise Http(400, "bad_name")
+    if len(org.get("shelters") or ()) >= 20:
+        raise Http(409, "too_many")
+    number = orgs.phone(body.get("phone")) if body.get("phone") else ""
+    if number is None:
+        raise Http(400, "bad_phone")
+    orgs.add_shelter(org["id"], name, _float(body, "lat", -90, 90), _float(body, "lng", -180, 180),
+                     _int(body.get("beds", 0), 0, 500, "beds"), number)
+    return org_view(me, None, None)
+
+
+def shelter_beds(me, body, shelter_id):
+    if not orgs.set_beds(coordinator(me), shelter_id, _int(body.get("beds"), 0, 500, "beds")):
+        raise Http(404, "not_found")
+    return org_view(me, None, None)
+
+
+# ---------------------------------------------------------------- duty ---
+
+def set_duty(me, body, _id):
+    volunteer(me)
+    if not body.get("onDuty"):
+        store.update("DEV", me["id"], "SET onDuty = :f REMOVE gsi1pk, gsi1sk", {":f": False})
+        return {"onDuty": False}
+    lat, lng = _float(body, "lat", -90, 90), _float(body, "lng", -180, 180)
+    store.update("DEV", me["id"],
+                 "SET onDuty = :t, lat = :la, lng = :ln, lastSeen = :now, blankets = :b, "
+                 "gsi1pk = :pk, gsi1sk = :sk",
+                 {":t": True, ":la": store.num(lat), ":ln": store.num(lng), ":now": store.now(),
+                  ":b": _int(body.get("blankets", me.get("blankets", 1)), 0, 50, "blankets"),
+                  ":pk": f"DUTY#{geo.geohash(lat, lng, store.NEAR_P)}", ":sk": me["id"]})
+    return {"onDuty": True}
+
+
+def poll_duty(me, _body, _id):
+    """The most frequent call by far: one half-unit read when nothing is happening."""
+    volunteer(me)
+    out = {"onDuty": bool(me.get("onDuty")), "blankets": me.get("blankets", 0),
+           "name": me.get("name", ""), "offer": None, "job": None,
+           "pollAfter": config.POLL_IDLE_S}
+    if me.get("onDuty") and store.now() - me.get("lastSeen", 0) > config.DUTY_STALE_S // 3:
+        store.update("DEV", me["id"], "SET lastSeen = :n", {":n": store.now()})
+    if me.get("activeIncident"):
+        out["job"] = job_view(store.get("INC", me["activeIncident"]))
+        out["pollAfter"] = config.POLL_ACTIVE_S
+    elif me.get("offerIncident"):
+        inc = store.get("INC", me["offerIncident"])
+        if inc and me["id"] in (inc.get("asking") or ()) and inc["offerExpires"] > store.now():
+            out["offer"] = offer_view(inc, me)
+        out["pollAfter"] = config.POLL_ACTIVE_S
+    if me.get("missed"):  # asked together with others, and one of them is going
+        out["notice"] = "taken"
+        store.update("DEV", me["id"], "REMOVE missed", {":i": me["missed"]}, cond="missed = :i")
+    return out
+
+
+def audio_url(key):
+    """Signed with v4: in us-east-1 boto3 still defaults to v2, which new buckets refuse."""
+    return boto3.client("s3", config=Config(signature_version="s3v4")).generate_presigned_url(
+        "get_object", Params={"Bucket": config.BUCKET, "Key": key}, ExpiresIn=900)
+
+
+def offer_view(inc, me):
+    """Before accepting: how far and how urgent, but not exactly where."""
+    return {"id": inc["id"], "urgency": inc["urgency"], "place": inc.get("place", ""),
+            "summaryEn": inc["summaryEn"], "summaryHi": inc["summaryHi"],
+            **said(inc), "etaMin": (inc.get("offerEta") or {}).get(me["id"]),
+            "distanceM": round(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"])),
+            "secondsLeft": max(0, int(inc["offerExpires"]) - store.now()),
+            "offerSeconds": config.OFFER_SECONDS[inc["urgency"]],
+            "askedTogether": len(inc.get("offerEta") or {})}
+
+
+def said(inc):
+    """How many and in what state, as the reporter said it. Old incidents have no tags."""
+    return {"people": inc.get("people", 1), "peopleSaid": bool(inc.get("peopleSaid", True)),
+            "tags": list(inc.get("tags") or [])}
+
+
+def job_view(inc):
+    shelter = None
+    if inc.get("shelterId"):
+        s = store.get("SHELTER", inc["shelterId"])
+        shelter = {"id": inc["shelterId"], "name": s["name"], "nameHi": s.get("nameHi", s["name"]),
+                   "phone": s.get("phone", ""), "lat": s["lat"], "lng": s["lng"],
+                   "ageMin": (store.now() - int(s["capacityAt"])) // 60,
+                   "distanceM": round(geo.haversine_m(inc["lat"], inc["lng"], s["lat"], s["lng"]))}
+    audio = audio_url(inc["audioKey"]) if inc.get("audioKey") else None
+    return {"id": inc["id"], "status": inc["status"], "urgency": inc["urgency"],
+            "lat": inc["lat"], "lng": inc["lng"], "accuracy": inc.get("accuracy", 0),
+            "place": inc.get("place", ""), **said(inc),
+            "reports": inc.get("reports", 1), "maybeDuplicate": bool(inc.get("maybeDuplicateOf")),
+            "summaryEn": inc["summaryEn"], "summaryHi": inc["summaryHi"],
+            "shelter": shelter, "audioUrl": audio}
+
+
+# ---------------------------------------------------------------- jobs ---
+
+def accept(me, _body, inc_id):
+    volunteer(me)
+    before = store.get("INC", inc_id) or {}
+    if not store.claim(inc_id, store.get("DEV", me["id"])):
+        inc = store.get("INC", inc_id) or {}
+        if inc.get("claimedBy") != me["id"]:  # otherwise: a retry after a lost reply
+            store.free_volunteer(me["id"], inc_id)
+            raise Http(409, "taken" if inc.get("claimedBy") else "expired")
+        return {"job": job_view(inc)}
+    inc = store.get("INC", inc_id)
+    eta = (before.get("offerEta") or {}).get(me["id"])  # missing after a late tap from an earlier wave
+    if eta is None:
+        eta = geo.eta_minutes(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"]))
+    store.update("INC", inc_id, "SET etaMin = :e", {":e": int(eta)})
+    # Everyone else asked is let go, and told someone is on the way.
+    for other in (inc.get("offered") or set()) - {me["id"]}:
+        store.free_volunteer(other, inc_id, taken=True)
+    worker.signal(inc.get("taskToken"), "accepted")
+    store.hold_bed(inc)
+    return {"job": job_view(store.get("INC", inc_id))}
+
+
+def decline(me, _body, inc_id):
+    """The others asked keep their chance; only when all have said no is the next wave asked."""
+    volunteer(me)
+    inc = store.update("INC", inc_id, "ADD declined :d DELETE asking :d, offered :d",
+                       {":d": {me["id"]}, ":v": me["id"]},
+                       cond="contains(asking, :v) AND attribute_not_exists(claimedBy)")
+    store.free_volunteer(me["id"], inc_id)
+    if inc and not inc.get("asking"):  # DynamoDB drops a set when its last member goes
+        everyone = store.update("INC", inc_id,
+                                "SET #s = :s, timeline = list_append(timeline, :e) REMOVE offerExpires",
+                                {":s": "DISPATCHING", ":o": "OFFERED", ":e": [store.event("DECLINED")]},
+                                {"#s": "status"},
+                                cond="attribute_not_exists(asking) AND attribute_not_exists(claimedBy) AND #s = :o")
+        if everyone:
+            worker.signal(everyone.get("taskToken"), "declined")
+    return {"ok": True}
+
+
+def arrived(me, _body, inc_id):
+    volunteer(me)
+    inc = store.update("INC", inc_id, "SET #s = :s, timeline = list_append(timeline, :e)",
+                       {":s": "ARRIVED", ":v": me["id"], ":c": "CLAIMED",
+                        ":e": [store.event("ARRIVED", name=me.get("name"))]},
+                       {"#s": "status"}, cond="claimedBy = :v AND #s = :c")
+    inc = inc or store.get("INC", inc_id) or {}
+    if inc.get("claimedBy") != me["id"]:
+        raise Http(409, "not_yours")
+    return {"job": job_view(inc)}
+
+
+def resolve(me, body, inc_id):
+    volunteer(me)
+    outcome = body.get("outcome")
+    if outcome not in OUTCOMES:
+        raise Http(400, "bad_outcome")
+    inc = store.close_incident(inc_id, me["id"], outcome)
+    if not inc:
+        cur = store.get("INC", inc_id) or {}
+        if cur.get("claimedBy") == me["id"] and cur["status"] == "RESOLVED":
+            return {"ok": True}
+        raise Http(409, "not_yours")
+    if outcome != "SHELTER":
+        store.release_bed(inc)
+    elif inc.get("shelterId") and body.get("bedsLeft") is not None:
+        # The volunteer is standing in the shelter: the freshest count there is.
+        store.set_beds(inc["shelterId"], _int(body["bedsLeft"], 0, 500, "beds"))
+    worker.signal((store.get("INC", inc_id) or {}).get("taskToken"), "resolved")
+    return {"ok": True}
+
+
+def release(me, _body, inc_id):
+    volunteer(me)
+    inc = store.get("INC", inc_id) or {}
+    if store.release_claim(inc_id, me["id"]):
+        store.release_bed(inc)
+        worker.signal((store.get("INC", inc_id) or {}).get("taskToken"), "released")
+    return {"ok": True}
+
+
+def shelter_full(me, _body, inc_id):
+    """The stored count was wrong. Correct it for everyone and find another."""
+    volunteer(me)
+    inc = store.get("INC", inc_id) or {}
+    if inc.get("claimedBy") != me["id"] or not inc.get("shelterId"):
+        raise Http(409, "not_yours")
+    full = inc["shelterId"]
+    store.set_beds(full, 0)
+    store.update("INC", inc_id, "REMOVE shelterId, shelterHeld")
+    store.hold_bed({**inc, "planShelter": ""}, skip=(full,))
+    return {"job": job_view(store.get("INC", inc_id))}
+
+
+# ------------------------------------------------------------- reports ---
+
+def audio_kind(audio):
+    """Phones record m4a; browsers record webm, ogg or mp4. The bytes say which, not the sender."""
+    if audio[4:8] == b"ftyp":
+        return "m4a", "audio/mp4"
+    if audio[:4] == b"\x1aE\xdf\xa3":
+        return "webm", "audio/webm"
+    if audio[:4] == b"OggS":
+        return "ogg", "audio/ogg"
+
+
+def create_report(me, body, _id):
+    """The app picks the id, so a retry on a bad network cannot report twice."""
+    rep_id = str(body.get("id", ""))
+    if not ID.match(rep_id):
+        raise Http(400, "bad_id")
+    lat, lng = _float(body, "lat", -90, 90), _float(body, "lng", -180, 180)
+    text = _clean(body.get("text"), config.MAX_TEXT_CHARS)
+    audio = b""
+    if body.get("audio"):
+        try:
+            audio = base64.b64decode(body["audio"], validate=True)
+        except ValueError:
+            raise Http(400, "bad_audio")
+        if not 500 <= len(audio) <= config.MAX_AUDIO_BYTES or not audio_kind(audio):
+            raise Http(400, "bad_audio")
+    if not audio and not text:
+        raise Http(400, "empty")
+
+    existing = store.get("REP", rep_id)
+    if existing and existing["reporterId"] != me["id"]:
+        raise Http(409, "bad_id")
+    if not existing:
+        if not store.bump_daily(f"DEV#{me['id']}", config.REPORTS_PER_DEVICE_PER_DAY):
+            raise Http(429, "daily_limit")
+        if not store.bump_daily("ALL", config.REPORTS_PER_DAY):
+            log.error("daily report cap reached")
+            raise Http(503, "busy")
+        ext, mime = audio_kind(audio) or ("", "")
+        key = f"audio/{rep_id}.{ext}" if audio else ""
+        if audio:
+            boto3.client("s3").put_object(Bucket=config.BUCKET, Key=key, Body=audio, ContentType=mime)
+        store.put_new({
+            "pk": f"REP#{rep_id}", "sk": "META", "id": rep_id, "reporterId": me["id"],
+            "text": text, "audioKey": key, "lat": store.num(lat), "lng": store.num(lng),
+            # Billed time is bounded by the file size, whatever the app claims.
+            "audioSeconds": max(_int(body.get("audioSeconds", 30), 1, 60, "seconds"),
+                                len(audio) // 8000),
+            "accuracy": _int(body.get("accuracy", 0), 0, 500, "accuracy"),
+            # Phones name the place themselves for free; browsers can't.
+            "place": _clean(body.get("place") or routes.place_name(lat, lng), 120),
+            "createdAt": store.now(), "ttl": store.ttl()})
+    start(rep_id, {"reportId": rep_id})
+    return {"id": rep_id}
+
+
+def start(name, state):
+    """Named executions: starting the same one twice is harmless."""
+    client = boto3.client("stepfunctions")
+    try:
+        client.start_execution(stateMachineArn=config.STATE_MACHINE_ARN, name=name,
+                               input=json.dumps(state))
+    except client.exceptions.ExecutionAlreadyExists:
+        pass
+
+
+def _my_report(me, rep_id):
+    rep = store.get("REP", rep_id)
+    if not rep or rep["reporterId"] != me["id"]:
+        raise Http(404, "not_found")
+    return rep
+
+
+def view_report(me, _body, rep_id):
+    """Never says which shelter: the person may be hiding from whoever is asking."""
+    rep = _my_report(me, rep_id)
+    out = {"id": rep_id, "status": "RECEIVED", "emergency": bool(rep.get("emergency")),
+           "merged": bool(rep.get("merged")), "place": rep.get("place", ""),
+           "lat": rep["lat"], "lng": rep["lng"], "heard": rules.tidy(rep.get("text", "")),
+           "timeline": [{"t": rep["createdAt"], "code": "RECEIVED"}],
+           "pollAfter": config.POLL_ACTIVE_S}
+    if rep.get("incidentId"):
+        inc = store.get("INC", rep["incidentId"])
+        out.update(status=inc["status"], urgency=inc["urgency"], timeline=inc["timeline"],
+                   summaryEn=inc["summaryEn"], summaryHi=inc["summaryHi"], **said(inc),
+                   volunteerName=inc.get("volunteerName", ""), etaMin=inc.get("etaMin"),
+                   claimedAt=inc.get("claimedAt"), outcome=inc.get("outcome", ""),
+                   asked=len(inc.get("offered") or ()) + len(inc.get("declined") or ()))
+        if inc["status"] in ("RESOLVED", "UNFILLED"):
+            out["pollAfter"] = 0
+    return out
+
+
+def send_volunteer(me, _body, rep_id):
+    """After an emergency verdict, the reporter can ask for a volunteer as well."""
+    rep = _my_report(me, rep_id)
+    inc_id = rep.get("incidentId")
+    inc = inc_id and store.update(
+        "INC", inc_id, "SET #s = :s, timeline = list_append(timeline, :e)",
+        {":s": "DISPATCHING", ":em": "EMERGENCY", ":e": [store.event("LOOKING")]},
+        {"#s": "status"}, cond="#s = :em")
+    if inc:
+        start(f"{inc_id}-volunteer", {"resume": True, "reportId": rep_id, "incidentId": inc_id})
+    return view_report(me, None, rep_id)
+
+
+ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
+    ("GET", "/duty", poll_duty),
+    ("GET", "/reports/([^/]+)", view_report),
+    ("GET", "/me", who_am_i),
+    ("GET", "/orgs/([^/]+)", org_by_code),
+    ("GET", "/org", org_view),
+    ("POST", "/coordinators", become_coordinator),
+    ("POST", "/org/members/([^/]+)/approve", approve_member),
+    ("POST", "/org/members/([^/]+)/remove", remove_member),
+    ("POST", "/org/code", new_join_code),
+    ("POST", "/org/shelters", add_shelter),
+    ("POST", "/org/shelters/([^/]+)/beds", shelter_beds),
+    ("POST", "/org/reports/([^/]+)/again", ask_again),
+    ("POST", "/devices", register),
+    ("POST", "/volunteers", become_volunteer),
+    ("POST", "/duty", set_duty),
+    ("POST", "/reports", create_report),
+    ("POST", "/reports/([^/]+)/volunteer", send_volunteer),
+    ("POST", "/jobs/([^/]+)/accept", accept),
+    ("POST", "/jobs/([^/]+)/decline", decline),
+    ("POST", "/jobs/([^/]+)/arrived", arrived),
+    ("POST", "/jobs/([^/]+)/resolve", resolve),
+    ("POST", "/jobs/([^/]+)/release", release),
+    ("POST", "/jobs/([^/]+)/shelter-full", shelter_full),
+)]
+
+
+def reply(status, body):
+    return {"statusCode": status, "headers": {"content-type": "application/json"},
+            "body": json.dumps(body, ensure_ascii=False,
+                               default=lambda o: int(o) if o == o.to_integral_value() else float(o))}
+
+
+def handler(evt, _ctx=None):
+    method, path = evt["requestContext"]["http"]["method"], evt["rawPath"]
+    try:
+        for m, pattern, fn in ROUTES:
+            hit = pattern.match(path)
+            if m != method or not hit:
+                continue
+            arg = hit.group(1) if hit.groups() else None
+            if arg and not ID.match(arg):
+                raise Http(404, "not_found")
+            me = None if fn is register else device(evt.get("headers", {}))
+            raw = evt.get("body") or "{}"
+            if evt.get("isBase64Encoded"):
+                raw = base64.b64decode(raw).decode()
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                raise Http(400, "bad_json")
+            if not isinstance(body, dict):
+                raise Http(400, "bad_json")
+            if method == "GET":
+                body = dict(evt.get("queryStringParameters") or {})
+            return reply(200, fn(me, body, arg))
+        raise Http(404, "not_found")
+    except Http as e:
+        return reply(e.status, {"error": e.code})
+    except Exception:
+        log.exception("unhandled")
+        return reply(500, {"error": "server"})

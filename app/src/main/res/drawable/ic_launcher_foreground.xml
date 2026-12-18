@@ -1,0 +1,10 @@
+<!-- The ball of yarn, its loose end trailing off. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="@color/rani" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M58,73C70,80 80,76 92,70" />
+    <path android:fillColor="@color/rani" android:pathData="M54,30a23,23 0 1,0 0.01,0z" />
+    <path android:strokeColor="@color/madder" android:strokeWidth="2.6" android:strokeLineCap="round"
+        android:pathData="M35,42Q52,40 73,62M32.5,49Q48,47 65,70M33,58Q44,57 54,74M41,36Q62,34 76,53M52,32Q50,44 38,52M63,33Q62,43 55,49M71,40Q72,46 68,52" />
+</vector>

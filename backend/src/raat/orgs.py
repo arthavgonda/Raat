@@ -1,0 +1,199 @@
+"""NGOs: who may volunteer is decided by the NGO they join, not by one shared code.
+
+  ORG#id    / META       name, join code, coordinators, shelters
+  ORG#id    / MEM#devId  someone who used the join code: name, phone, pending or approved
+  CODE#code / META       join code -> NGO
+
+A coordinator gets in through a one-time link that whoever runs Raat makes with
+ngo.py. Volunteers see where vulnerable people sleep, so a person who joins can
+do nothing until a coordinator who can phone them approves them.
+"""
+import hashlib
+import hmac
+import re
+import secrets
+
+from boto3.dynamodb.conditions import Key
+
+from . import config, geo, store, worker
+
+AREA_KM = config.SEARCH_RADIUS_KM[-1]  # as far as a report looks for volunteers
+
+ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # nothing that reads as another letter
+
+
+def _sha(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def _code():
+    return "".join(secrets.choice(ALPHABET) for _ in range(8))
+
+
+def phone(raw):
+    """Digits only, 10 to 13 of them, or None."""
+    digits = re.sub(r"[\s()+-]", "", str(raw or ""))
+    return digits if re.fullmatch(r"\d{10,13}", digits) else None
+
+
+def get(org_id):
+    return store.get("ORG", org_id)
+
+
+def by_code(code):
+    code = str(code or "").strip().upper()
+    if not re.fullmatch(f"[{ALPHABET}]{{8}}", code):
+        return None
+    link = store.get("CODE", code, consistent=False)
+    org = link and get(link["orgId"])
+    return org if org and org.get("joinCode") == code else None
+
+
+def create(name):
+    """Returns the NGO and a one-time link token for its first coordinator."""
+    org_id, code = secrets.token_hex(6), _code()
+    store.table().put_item(Item={"pk": f"CODE#{code}", "sk": "META", "orgId": org_id})
+    store.put_new({"pk": f"ORG#{org_id}", "sk": "META", "id": org_id, "name": name.strip()[:60],
+                   "joinCode": code, "createdAt": store.now()})
+    return get(org_id), coordinator_link(org_id)
+
+
+def coordinator_link(org_id):
+    """A new one-time link. Any older unused one stops working."""
+    secret = secrets.token_urlsafe(18)
+    store.update("ORG", org_id, "SET claimHash = :h", {":h": _sha(secret)})
+    return f"{org_id}.{secret}"
+
+
+def claim(dev_id, token):
+    org_id, _, secret = str(token or "").partition(".")
+    org = re.fullmatch(r"[0-9a-f]{12}", org_id) and secret and get(org_id)
+    if not org or not org.get("claimHash") or not hmac.compare_digest(org["claimHash"], _sha(secret)):
+        return None
+    # Used once: whoever gets here first removes it.
+    org = store.update("ORG", org_id, "REMOVE claimHash ADD coordinators :d",
+                       {":d": {dev_id}, ":h": org["claimHash"]}, cond="claimHash = :h")
+    if org:
+        store.update("DEV", dev_id, "SET coordOf = :o", {":o": org_id})
+    return org
+
+
+def new_join_code(org_id):
+    """For when the link has gone further than it should. The old code stops working."""
+    code = _code()
+    store.table().put_item(Item={"pk": f"CODE#{code}", "sk": "META", "orgId": org_id})
+    org = store.update("ORG", org_id, "SET joinCode = :c", {":c": code})
+    return org
+
+
+def join(me, org, name, number):
+    """The person waits until a coordinator approves them."""
+    old = me.get("orgId")
+    if old and old != org["id"]:
+        store.table().delete_item(Key={"pk": f"ORG#{old}", "sk": f"MEM#{me['id']}"})
+    store.table().put_item(Item={"pk": f"ORG#{org['id']}", "sk": f"MEM#{me['id']}", "name": name,
+                                 "phone": number, "status": "pending", "at": store.now()})
+    store.update("DEV", me["id"], "SET #r = :r, #n = :n, orgId = :o, phone = :p",
+                 {":r": "pending", ":n": name, ":o": org["id"], ":p": number}, {"#r": "role", "#n": "name"})
+
+
+def members(org_id):
+    out, kw = [], {"KeyConditionExpression": Key("pk").eq(f"ORG#{org_id}") & Key("sk").begins_with("MEM#")}
+    while True:
+        page = store.table().query(**kw)
+        out += [{"id": m["sk"][4:], "name": m["name"], "phone": m.get("phone", ""), "status": m["status"],
+                 "at": m["at"]} for m in page["Items"]]
+        if "LastEvaluatedKey" not in page:
+            break
+        kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    return sorted(out, key=lambda m: (m["status"] != "pending", -int(m["at"])))
+
+
+def approve(org_id, dev_id):
+    return store.transact([
+        {"Update": {"Key": {"pk": f"ORG#{org_id}", "sk": f"MEM#{dev_id}"},
+                    "UpdateExpression": "SET #s = :a", "ConditionExpression": "attribute_exists(pk)",
+                    "ExpressionAttributeNames": {"#s": "status"}, "ExpressionAttributeValues": {":a": "approved"}}},
+        {"Update": {"Key": {"pk": f"DEV#{dev_id}", "sk": "META"},
+                    "UpdateExpression": "SET #r = :v, blankets = if_not_exists(blankets, :one), onDuty = if_not_exists(onDuty, :f)",
+                    "ConditionExpression": "orgId = :o",
+                    "ExpressionAttributeNames": {"#r": "role"},
+                    "ExpressionAttributeValues": {":v": "volunteer", ":o": org_id, ":one": 1, ":f": False}}},
+    ])
+
+
+def remove(org_id, dev_id):
+    """Out at once: off duty, and any job they hold goes to someone else."""
+    dev = store.get("DEV", dev_id) or {}
+    if dev.get("orgId") != org_id:
+        return False
+    if dev.get("activeIncident"):
+        inc = store.get("INC", dev["activeIncident"]) or {}
+        if store.release_claim(dev["activeIncident"], dev_id, "RELEASED"):
+            store.release_bed(inc)
+            worker.signal((store.get("INC", inc["id"]) or {}).get("taskToken"), "released")
+    store.table().delete_item(Key={"pk": f"ORG#{org_id}", "sk": f"MEM#{dev_id}"})
+    store.update("DEV", dev_id, "SET #r = :r, onDuty = :f REMOVE orgId, gsi1pk, gsi1sk",
+                 {":r": "reporter", ":f": False, ":o": org_id}, {"#r": "role"}, cond="orgId = :o")
+    return True
+
+
+# -------------------------------------------------------------- shelters ---
+
+def add_shelter(org_id, name, lat, lng, beds, number=""):
+    sid = secrets.token_hex(6)
+    store.put_new({"pk": f"SHELTER#{sid}", "sk": "META", "orgId": org_id, "name": name, "nameHi": name,
+                   "phone": number or "", "lat": store.num(lat), "lng": store.num(lng), "beds": beds,
+                   "capacityAt": store.now(),
+                   "gsi1pk": f"SHELTER#{geo.geohash(lat, lng, store.NEAR_P)}", "gsi1sk": sid})
+    store.update("ORG", org_id, "ADD shelters :s", {":s": {sid}})
+    return sid
+
+
+def shelters(org):
+    out = []
+    for sid in sorted(org.get("shelters") or ()):
+        s = store.get("SHELTER", sid, consistent=False)
+        if s:
+            out.append({"id": sid, "name": s["name"], "beds": int(s.get("beds", 0)), "phone": s.get("phone", ""),
+                        "lat": s["lat"], "lng": s["lng"], "ageMin": (store.now() - int(s.get("capacityAt", 0))) // 60})
+    return out
+
+
+def set_beds(org, shelter_id, beds):
+    if shelter_id not in (org.get("shelters") or ()):
+        return None
+    return store.set_beds(shelter_id, beds)
+
+
+# ------------------------------------------------------------- tonight ---
+
+def with_duty(members_):
+    """Adds what each approved volunteer is doing. Where they are is shown only while on duty."""
+    devs = {d["pk"][4:]: d for d in store.get_many("DEV", [m["id"] for m in members_ if m["status"] != "pending"])}
+    fresh, anchors = store.now() - config.DUTY_STALE_S, []
+    for m in members_:
+        d = devs.get(m["id"])
+        if not d:
+            continue
+        on = bool(d.get("onDuty")) and int(d.get("lastSeen", 0)) >= fresh
+        m.update(onDuty=on, blankets=int(d.get("blankets", 0)), job=d.get("activeIncident", ""),
+                 asked=bool(d.get("offerIncident")))
+        if on:
+            m.update(lat=d["lat"], lng=d["lng"], seenMin=(store.now() - int(d["lastSeen"])) // 60)
+        if "lat" in d:
+            anchors.append((d["lat"], d["lng"]))  # the last place they were on duty: part of the NGO's area
+    return anchors
+
+
+def area(shelters_, anchors):
+    """Where the NGO works: around its shelters and wherever its volunteers go on duty."""
+    return [(s["lat"], s["lng"]) for s in shelters_] + list(anchors)
+
+
+def in_area(points, inc):
+    return any(geo.haversine_m(lat, lng, inc["lat"], inc["lng"]) <= AREA_KM * 1000 for lat, lng in points)
+
+
+def reports(points, hours):
+    return store.incidents_near(points, AREA_KM, store.now() - hours * 3600)[:300] if points else []

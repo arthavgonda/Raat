@@ -1,0 +1,741 @@
+// Draws the screens. Each screen is built once when it opens and then updated in place, so nothing
+// restarts while a report moves along. The same screens as ui/ReportScreens.kt and VolunteerScreens.kt.
+import * as core from "./core.js";
+import { HEM, House, ROWS, WEAVE_ROWS, fromId, fromVoice } from "./knit.js";
+import { Stage, isCalm, yarnBall } from "./stage.js";
+import { words } from "./strings.js";
+
+const { S, MAX_SECONDS } = core;
+const $ = id => document.getElementById(id);
+const stage = new Stage($("cloth"), $("yarn"));
+let t = words[S.lang];
+
+// -------------------------------------------------------------- pieces ---
+
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== "list") el[k] = v;
+    else if (v !== undefined && v !== false) el.setAttribute(k, v);
+  }
+  el.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+const ICONS = {
+  mic: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z",
+  call: "M6.62 10.79a15.1 15.1 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1A17 17 0 0 1 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
+  pin: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.500a2.500 2.500 0 0 1 0 5z",
+  plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z", minus: "M19 13H5v-2h14z", play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z",
+  route: "M12 2 4.500 20.290l.71.71L12 18l6.790 3 .71-.71z",
+  share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A3 3 0 1 0 6 15c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z",
+};
+function icon(name, size = 22) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("width", size);
+  s.setAttribute("height", size);
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = `<path fill="currentColor" d="${ICONS[name]}"/>`;
+  return s;
+}
+
+/** A heading whose words come up one after another, like rows being cast on. */
+function rising(text, style = "big") {
+  const el = h("h1", { className: "rising " + style, "aria-label": text.replace("\n", " ") });
+  let turn = 0;
+  text.split("\n").forEach((line, i) => {
+    if (i) el.append(h("br"));
+    for (const word of line.split(" ")) {
+      const inner = h("span", {}, word);
+      inner.style.animationDelay = 60 + turn++ * 55 + "ms";
+      el.append(h("span", { className: "word", "aria-hidden": "true" }, inner), " ");
+    }
+  });
+  return el;
+}
+
+/** Digits that roll like a counter when they change. */
+function rolling(style) {
+  const el = h("span", { className: "rolling " + style });
+  let shown = null;
+  el.put = n => {
+    if (n === shown) return;
+    const down = shown !== null && n < shown, text = String(n), same = shown !== null && String(shown).length === text.length;
+    shown = n;
+    el.setAttribute("aria-label", text);
+    if (!same) return el.replaceChildren(...[...text].map(d => h("span", { className: "digit", "aria-hidden": "true" }, h("span", {}, d))));
+    [...text].forEach((d, i) => {
+      const slot = el.children[i], old = slot.lastElementChild;
+      if (old.textContent === d) return;
+      const fresh = h("span", {}, d);
+      slot.replaceChildren(old, fresh);
+      if (isCalm()) return old.remove();
+      const way = down ? 1 : -1;
+      fresh.animate([{ transform: `translateY(${way * 100}%)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.2,1.3,.4,1)" });
+      old.classList.add("leaving");
+      old.animate([{ transform: "none", opacity: 1 }, { transform: `translateY(${way * -100}%)`, opacity: 0 }], { duration: 180, fill: "forwards" }).onfinish = () => old.remove();
+    });
+  };
+  return el;
+}
+
+function button(kind, text, onclick, ico) {
+  return h("button", { className: kind, type: "button", onclick: e => { navigator.vibrate?.(12); onclick(e); } }, ico && icon(ico), h("span", {}, text));
+}
+const main = (text, f, ico) => button("patch main", text, f, ico);
+const quiet = (text, f, ico) => button("patch quiet", text, f, ico);
+const link = (text, f) => button("link", text, f);
+const go = (text, url, ico) => h("a", { className: "patch quiet", href: url, target: "_blank", rel: "noopener" }, icon(ico), h("span", {}, text));
+const note = (text, cls = "") => h("p", { className: "note " + cls }, text);
+const body = (text, cls = "") => h("p", { className: "body " + cls }, text);
+const rule = () => h("hr");
+const field = (label, input, help) => h("label", { className: "field" }, h("span", {}, label), input, help);
+/** For what is hard to undo: the first tap asks, the second does it. */
+function sure(label, f) {
+  let armed = null;
+  const b = h("button", { type: "button", className: "link small", onclick: () => {
+    if (armed) { clearTimeout(armed); armed = null; return f(); }
+    b.textContent = t.sure;
+    b.classList.add("warn");
+    armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove("warn"); }, 3000);
+  } }, label);
+  return b;
+}
+const directions = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+/** Present on every reporting screen: danger never waits for the app. */
+const emergencyBar = () => h("a", { className: "emergency", href: "tel:112" }, h("span", {}, t.notWaking), h("b", {}, icon("call", 18), t.call112));
+const short = () => innerHeight < 700 && !stage.wide;
+const ballSize = () => short() ? 88 : 124;
+
+function ballButton(ico, label, f) {
+  const size = ballSize(), ball = yarnBall(size);
+  const el = h("button", { className: "ball", type: "button", "aria-label": label, onclick: f }, ball.canvas, icon(ico, size * .3));
+  el.style.width = el.style.height = size + "px";
+  return [el, ball];
+}
+
+/** Changes only what differs, so nothing on the page restarts. */
+const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
+const hide = (el, hidden) => { el.hidden = hidden; };
+
+function blankets(get, change) {
+  const n = rolling("big pink"), less = h("button", { className: "round", type: "button", "aria-label": t.fewer, onclick: () => change(get() - 1) }, icon("minus", 24));
+  const more = h("button", { className: "round", type: "button", "aria-label": t.more, onclick: () => change(get() + 1) }, icon("plus", 24));
+  const el = h("div", { className: "stepper" }, less, n, more);
+  el.update = (fixed, max = 50) => { n.put(get()); hide(less, fixed); hide(more, fixed); less.disabled = get() <= 0; more.disabled = get() >= max; };
+  return el;
+}
+
+// ----------------------------------------------------------- dashboard ---
+
+const BUCKETS = ["emergency", "need", "asking", "going", "helped", "ended"];
+const bucket = r => r.status === "EMERGENCY" ? "emergency" : r.status === "UNFILLED" ? "need"
+  : r.status === "CLAIMED" || r.status === "ARRIVED" ? "going"
+  : r.status === "RESOLVED" ? (r.outcome === "BLANKET" || r.outcome === "SHELTER" ? "helped" : "ended") : "asking";
+const summary = r => S.lang === "hi" ? r.summaryHi : r.summaryEn;
+/** Minutes since a time on the server's clock, counting on from when the dashboard was fetched. */
+const ago = at => Math.max(0, Math.floor(((S.org?.now ?? Date.now() / 1000) + (Date.now() - S.orgAt) / 1000 - at) / 60));
+
+/** The NGO's area drawn as a knitting chart: one square for every few hundred metres, a heavier line every ten. */
+function chart(pick) {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  const make = (tag, attrs = {}, ...kids) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v);
+    el.append(...kids);
+    return el;
+  };
+  const empty = note(""), scale = h("p", { className: "scale" }), key = h("p", { className: "key" });
+  const el = h("div", { className: "map", role: "img" }, svg, empty, scale, key);
+  let last = null;
+  new ResizeObserver(() => last && put(...last)).observe(el);
+  svg.addEventListener("click", e => { if (e.target === svg || e.target.classList.contains("grid")) pick(null); });
+
+  function put(o, reports, sel) {
+    last = [o, reports, sel];
+    el.setAttribute("aria-label", t.mapLabel);
+    key.replaceChildren(h("span", { className: "v" }, t.legendVolunteer), h("span", { className: "s" }, t.legendShelter));
+    const W = el.clientWidth, H = el.clientHeight, vols = o.members.filter(m => m.lat !== undefined), all = [...reports, ...o.shelters, ...vols];
+    text(empty, o.hasArea ? (all.length ? "" : t.quiet(o.hours)) : t.noArea);
+    hide(empty, !empty.textContent);
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    if (!W || !H || !all.length) return svg.replaceChildren();
+    const lats = all.map(p => +p.lat), lngs = all.map(p => +p.lng);
+    const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, lng0 = (Math.min(...lngs) + Math.max(...lngs)) / 2;
+    const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+    const spanX = Math.max(3000, (Math.max(...lngs) - Math.min(...lngs)) * kx), spanY = Math.max(3000, (Math.max(...lats) - Math.min(...lats)) * ky);
+    const pad = 44, k = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);  // pixels per metre
+    const at = p => [W / 2 + (p.lng - lng0) * kx * k, H / 2 - (p.lat - lat0) * ky * k];
+    const step = [50, 100, 250, 500, 1000, 2500].find(m => m * k >= 11) ?? 5000;
+    let fine = "", heavy = "";
+    const lines = (from, to, dir) => {
+      for (let i = Math.ceil(from / step); i * step <= to; i++) {
+        const v = (dir === "x" ? W / 2 + i * step * k : H / 2 - i * step * k).toFixed(1);
+        const d = dir === "x" ? `M${v} 0V${H}` : `M0 ${v}H${W}`;
+        if (i % 10 === 0) heavy += d; else fine += d;
+      }
+    };
+    lines(-W / 2 / k, W / 2 / k, "x");
+    lines(-H / 2 / k, H / 2 / k, "y");
+    const metres = step * 10;
+    text(scale, metres >= 1000 ? `${metres / 1000} km` : `${metres} m`);
+    scale.style.width = metres * k + "px";
+
+    const marks = [make("path", { d: fine, class: "grid fine" }), make("path", { d: heavy, class: "grid heavy" })];
+    for (const s of o.shelters) {
+      const [x, y] = at(s);
+      marks.push(make("g", { class: "shelter", transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` },
+        make("title", {}, `${s.name}: ${t.nBeds(s.beds)}`), make("path", { d: "M-8 0L0-8L8 0V8H-8Z" }),
+        make("text", { y: 22, "text-anchor": "middle" }, s.name), make("text", { y: 37, "text-anchor": "middle", class: "beds" }, t.nBeds(s.beds))));
+    }
+    for (const r of reports) {  // a volunteer on their way: a strand of yarn to the person
+      const v = r.volunteerId && vols.find(m => m.id === r.volunteerId);
+      if (v && bucket(r) === "going") {
+        const [x1, y1] = at(v), [x2, y2] = at(r);
+        marks.push(make("path", { class: "strand", d: `M${x1} ${y1}Q${(x1 + x2) / 2 + (y2 - y1) * .2} ${(y1 + y2) / 2 - (x2 - x1) * .2} ${x2} ${y2}` }));
+      }
+    }
+    for (const v of vols) {
+      const [x, y] = at(v);
+      marks.push(make("rect", { class: "volunteer" + (v.job ? " busy" : ""), x: x - 5, y: y - 5, width: 10, height: 10, transform: `rotate(45 ${x} ${y})` },
+        make("title", {}, v.name)));
+    }
+    const order = r => (r.id === sel ? 9 : 0) + ["ended", "helped", "going", "asking", "need", "emergency"].indexOf(bucket(r));
+    for (const r of [...reports].sort((a, b) => order(a) - order(b))) {
+      const [x, y] = at(r), b = bucket(r), chosen = r.id === sel;
+      marks.push(make("g", { class: `report k-${b}${chosen ? " chosen" : ""}`, transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`, tabindex: 0, role: "button",
+        "aria-label": `${t.bucket[b]}: ${summary(r)}`, onclick: () => pick(r.id), onkeydown: e => { if (e.key === "Enter" || e.key === " ") pick(r.id); } },
+      (b === "need" || b === "emergency") && !chosen ? make("circle", { r: 9, class: "pulse" }) : "",
+      make("circle", { r: 18, class: "hit" }), make("circle", { r: chosen ? 10 : 7, class: "dot" })));
+    }
+    svg.replaceChildren(...marks);
+  }
+  return { el, put };
+}
+
+// ------------------------------------------------------------- screens ---
+// Each returns { top, bottom, update }.
+
+const screens = {
+  ask() {
+    const pin = h("p", { className: "place" }, icon("pin", 20)), where = h("span"), allow = quiet(t.turnOn, core.locate);
+    pin.append(where, allow);
+    const [ball, yarn] = ballButton("mic", t.tapToSpeak, core.speak);
+    yarn.spin = .1;
+    const field = h("textarea", { maxLength: 600, rows: 5, placeholder: t.typeHint, "aria-label": t.typeHint, oninput: () => { send.disabled = !field.value.trim(); } });
+    const send = main(t.send, () => core.sendText(field.value));
+    send.disabled = true;
+    const about = body(t.askBody, "soft"), mic = note(t.micNeeded, "warn");
+    const typed = h("div", { className: "stack" }, send, link(t.cancel, () => core.set({ typing: false })));
+    const spoken = h("div", { className: "stack" },
+      h("div", { className: "speak" }, h("div", {}, h("p", { className: "mid" }, t.tapToSpeak), link(t.typeInstead, () => { core.set({ typing: true }); field.focus(); })), ball),
+      rule(), emergencyBar());
+    return {
+      top: [rising(short() ? t.askTitle.replace("\n", " ") : t.askTitle, short() ? "mid" : "big"), about, pin, field, mic], bottom: [typed, spoken],
+      update() {
+        hide(about, S.typing || short()); hide(field, !S.typing); hide(typed, !S.typing); hide(spoken, S.typing);
+        hide(mic, !S.micDenied || S.typing);
+        text(where, S.place ? `${t.yourPlace}, ${t.accurateTo(S.place.accuracy)}` : S.blocked ? t.locationBlocked : S.locating ? t.locating : t.locationNeeded);
+        pin.classList.toggle("found", !!S.place);
+        hide(allow, !!S.place || S.locating || S.blocked);
+      },
+    };
+  },
+
+  listen() {
+    const left = rolling("big pink"), [ball, yarn] = ballButton("stop", t.sendNow, core.finishSpeaking);
+    stage.ball = ball;
+    return {
+      top: [h("div", { className: "beside" }, rising(t.listening), !short() && left), ...t.sayThis.map((q, i) => appear(h("p", { className: "strong" }, q), i))],
+      bottom: [h("div", { className: "speak" }, h("div", {}, short() && left, h("p", { className: "mid" }, t.sendNow), link(t.cancel, core.cancelSpeaking)), ball)],
+      update() {
+        const n = Math.max(0, Math.floor(MAX_SECONDS - (Date.now() - S.draft.began) / 1000));
+        left.put(n);
+        left.classList.toggle("warn", n <= 5);
+        yarn.spin = .35 + 1.6 * S.draft.level;
+      },
+    };
+  },
+
+  send() {
+    const ball = yarnBall(148, true);
+    ball.spin = 2.2;
+    return { middle: true, top: [ball.canvas, rising(t.sending), note(t.sendingBody)], bottom: [] };
+  },
+
+  failed() {
+    const why = S.draft.why, again = why === "NETWORK" || why === "LOCATION";
+    return {
+      top: [h("div", { role: "alert" }, rising(t.fail[why], "mid")), why === "LOCATION" && S.blocked && note(t.locationBlocked, "warn")],
+      bottom: [main(t.retry, again ? core.retry : core.discard), again && link(t.cancel, core.discard), rule(), emergencyBar()],
+    };
+  },
+
+  track() {
+    const said = h("div", { role: "status", className: "stack tight" }), merged = note(t.mergedNote, "warn");
+    const steps = timeline(), heard = body(""), understood = h("div"), words = h("div", { className: "stack" }, rule(), note(t.youSaid), heard, understood);
+    const again = main(t.newReport, core.newReport), leave = note(t.keepWatching), danger = h("div", { className: "stack" }, rule(), emergencyBar());
+    let key = null, minutes = null, amount = null, line = null;
+    return {
+      top: [said, merged, steps, words], bottom: [again, leave, danger],
+      update() {
+        const r = S.report, over = core.finished(r);
+        minutes = r.status === "CLAIMED" ? minutesLeft(r) : 0;
+        const [title, about] = headline(r), now = title + (minutes >= 1);
+        if (now !== key) {
+          key = now;
+          amount = minutes >= 1 ? rolling("huge pink") : null;
+          line = body("", "soft");
+          said.replaceChildren(...[amount && h("div", { className: "amount" }, amount, h("span", { className: "mid pink" }, t.minutes)), rising(title), minutes < 1 && line].filter(Boolean));
+        }
+        amount?.put(minutes);
+        text(line, about);
+        hide(merged, !r.merged);
+        steps.put(r);
+        hide(words, !r.heard);
+        text(heard, r.heard ?? "");
+        const knew = JSON.stringify([r.people, r.peopleSaid, r.tags]);
+        if (understood.dataset.knew !== knew) { understood.dataset.knew = knew; understood.replaceChildren(r.tags ? facts(r, false) : ""); }
+        hide(again, !over); hide(leave, over); hide(danger, r.status === "RESOLVED");
+      },
+    };
+  },
+
+  emergency() {
+    const place = h("p", { className: "mid" }), send = main(t.emVolunteer, core.volunteerToo), status = h("p", { className: "strong" });
+    send.classList.add("deep");
+    const ring = h("a", { className: "patch main white", href: "tel:112" }, icon("call"), h("span", {}, t.call112));
+    return {
+      top: [h("div", { role: "alert" }, rising(short() ? t.emTitle.replace("\n", " ") : t.emTitle), body(t.emBody)), note(t.emTell), place,
+        h("p", { className: "strong" }, `${S.report.lat.toFixed(5)}, ${S.report.lng.toFixed(5)}`),
+        h("ol", { className: "first-aid" }, t.emSteps.map((s, i) => appear(h("li", {}, s), i + 2))), status],
+      bottom: [ring, send, link(t.newReport, core.newReport)],
+      update() {
+        const r = S.report, waiting = r.status === "EMERGENCY";
+        text(place, r.place ?? "");
+        hide(send, !waiting);
+        send.disabled = S.busy;
+        text(status, waiting ? "" : headline(r).join(". "));
+      },
+    };
+  },
+
+  join() {
+    let count = 1;
+    // From an NGO's join link the code is already known, and that NGO will want to phone them.
+    const linked = !!S.joinCode, org = S.joinOrg;
+    const ready = () => { submit.disabled = S.busy || !name.value.trim() || !code.value.trim() || (linked && !phone.value.trim()); };
+    const name = h("input", { maxLength: 40, autocomplete: "given-name", oninput: ready });
+    const code = h("input", { maxLength: 40, autocomplete: "off", autocapitalize: "characters", spellcheck: false, className: "code", oninput: ready, value: S.joinCode });
+    const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: ready });
+    const help = note(t.inviteHelp), phoneHelp = note(t.phoneHelp), step = blankets(() => count, n => { count = n; step.update(false); });
+    const submit = main(t.join, () => core.join(name.value, code.value, count, phone.value));
+    return {
+      top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"), field(t.yourName, name),
+        !linked && field(t.inviteCode, code, help), field(t.yourPhone, phone, phoneHelp),
+        h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step)],
+      bottom: [submit],
+      update() {
+        for (const [el, code, bad, fine] of [[help, "badInvite", t.badInvite, t.inviteHelp], [phoneHelp, "badPhone", t.badPhone, t.phoneHelp]]) {
+          text(el, S.notice === code ? bad : fine);
+          el.classList.toggle("warn", S.notice === code);
+        }
+        step.update(false);
+        ready();
+      },
+    };
+  },
+
+  pending() {
+    return { top: [rising(t.pendingTitle(S.pending)), body(t.pendingBody, "soft"), note(t.pendingLeave)], bottom: [link(t.otherCode, core.otherCode)] };
+  },
+
+  /** The NGO's coordinator: tonight in their area, who may volunteer, and how many beds are free. */
+  ngo() {
+    let sec = "tonight", sel = null, seen = null, peopleSeen = null, sheltersSeen = null, feedSeen = null, painted = 0;
+    const off = new Set();  // kinds of report hidden from the map and the list
+    const name = h("h1", { className: "mid" }), live = note("", "updated");
+    const tab = (id, label) => {
+      const count = h("span", { className: "count" });
+      return Object.assign(h("button", { type: "button", className: "sec", onclick: () => { sec = id; sel = null; paint(); } }, h("span", {}, label), count), { count });
+    };
+    const secs = { tonight: tab("tonight", t.secTonight), people: tab("people", t.secPeople), shelters: tab("shelters", t.secShelters) };
+    const windows = [[12, t.last12], [168, t.last7d]].map(([hours, label]) =>
+      Object.assign(h("button", { type: "button", className: "chip", onclick: () => core.setHours(hours) }, label), { hours }));
+    const kinds = BUCKETS.map(k => {
+      const n = h("span", { className: "n" });
+      return Object.assign(h("button", { type: "button", className: "bucket k-" + k, onclick: () => { off.has(k) ? off.delete(k) : off.add(k); paint(); } },
+        h("i", { "aria-hidden": "true" }), h("span", {}, t.bucket[k]), n), { n, kind: k });
+    });
+    const onDuty = note(""), bedsFree = note("");
+    const legend = h("div", { className: "legend" }, h("div", { className: "windows" }, windows),
+      h("div", { className: "buckets", role: "group", "aria-label": t.showHide }, kinds), h("div", { className: "sums" }, onDuty, bedsFree));
+    const map = chart(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
+    const peopleBox = h("div", { className: "manage people-sec" }), sheltersBox = h("div", { className: "manage shelters-sec" });
+    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs))),
+      legend, map.el, feed, peopleBox, sheltersBox);
+
+    // Volunteers: the join link, who is waiting, who is in.
+    const code = h("p", { className: "mid pink code" }), url = note(""), waiting = h("ul", { className: "people" }), joined = h("ul", { className: "people" });
+    const none = [note(t.nobodyWaiting), note(t.noVolunteers)];
+    peopleBox.append(h("div", { className: "card" }, note(t.joinLinkNote), code, url,
+      h("div", { className: "row between" }, button("patch main small", t.shareLink, () => core.shareLink(t), "share"), sure(t.newCode, core.newJoinCode))),
+    h("h2", { className: "strong" }, t.waiting), waiting, none[0], h("h2", { className: "strong" }, t.volunteers), joined, none[1]);
+    const person = m => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name), h("a", { className: "note", href: "tel:" + m.phone }, m.phone),
+      note(m.status === "pending" ? t.joinedAgo(ago(m.at)) : [m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? `${t.stOn}, ${t.lastSeenAgo(m.seenMin)}` : t.stOff, t.blanketsN(m.blankets ?? 0)].join(", "))),
+    h("div", { className: "acts" }, m.status === "pending" && button("patch quiet small", t.approve, () => core.approve(m.id)), sure(t.remove, () => core.removeMember(m.id))));
+
+    // Shelters: beds free, and adding one where you stand.
+    let beds = 0;
+    const places = h("ul", { className: "people" }), noPlaces = note(t.noShelters);
+    const shelterName = h("input", { maxLength: 60, autocomplete: "off", oninput: () => draw() });
+    const shelterPhone = h("input", { type: "tel", maxLength: 16, inputMode: "tel" });
+    const step = blankets(() => beds, n => { beds = Math.min(500, n); step.update(false, 500); });
+    const addNow = main(t.addShelterNow, () => core.addShelter(shelterName.value, beds, shelterPhone.value));
+    const form = h("div", { className: "stack card", hidden: true }, field(t.shelterName, shelterName),
+      h("div", { className: "row between" }, h("p", { className: "strong" }, t.bedsFree), step), field(t.shelterPhone, shelterPhone), note(t.addHere), addNow);
+    const open = quiet(t.addShelter, () => { form.hidden = false; open.hidden = true; shelterName.focus(); }, "plus");
+    sheltersBox.append(places, noPlaces, open, form);
+    const shelter = s => {
+      let n = s.beds;
+      const keep = button("patch quiet small", t.saveBeds, () => core.shelterBeds(s.id, n));
+      const count = blankets(() => n, v => { n = Math.min(500, v); count.update(false, 500); keep.hidden = n === s.beds; });
+      count.update(false, 500);
+      keep.hidden = true;
+      return h("li", { className: "column" }, h("p", { className: "strong" }, s.name), h("div", { className: "row between" }, note(t.bedsFree), count),
+        h("div", { className: "row between" }, note(t.bedsAge(s.ageMin), s.ageMin < 180 ? "" : "warn"), keep));
+    };
+
+    // Tonight: what needs a person first, then everything else. Or one report, in full.
+    const row = r => h("button", { type: "button", className: "report k-" + bucket(r), onclick: () => { sel = r.id; paint(); } },
+      h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", r.place, t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
+    const queue = (o, list) => {
+      if (!o.hasArea) return [note(t.noArea, "warn")];
+      if (!list.length) return [note(t.quiet(o.hours))];
+      const urgent = list.filter(r => bucket(r) === "need" || bucket(r) === "emergency"), rest = list.filter(r => !urgent.includes(r));
+      return urgent.length ? [h("h2", { className: "strong" }, t.needsPerson), urgent.map(row), rest.length && h("h2", { className: "strong" }, t.everything), rest.map(row)] : list.map(row);
+    };
+    const detail = (o, r) => {
+      const near = o.members.filter(m => m.status !== "pending")
+        .map(m => ({ m, d: m.lat === undefined ? Infinity : core.metresBetween(r, m) })).sort((a, b) => a.d - b.d).slice(0, 5);
+      const story = timeline();
+      story.put(r);
+      return [h("button", { type: "button", className: "link small back", onclick: () => { sel = null; paint(); } }, "← " + t.allReports),
+        h("p", { className: "state k-" + bucket(r) }, h("i", { "aria-hidden": "true" }), t.card[r.status]?.(r) ?? ""),
+        note([t.ago(ago(r.createdAt)), r.place, t.sentBy(r.reports)].filter(Boolean).join(", ")), r.otherGroup && note(t.otherGroup),
+        h("div", {}, tag(r.urgency)), h("p", { className: "strong" }, summary(r)), facts(r),
+        r.status === "UNFILLED" && [note(t.askAgainNote, "warn"), main(t.askAgain, () => core.askAgain(r.id))],
+        go(t.openInMaps, directions(r), "route"), rule(), h("h2", { className: "strong" }, t.nearestOurs),
+        near.length ? h("ul", { className: "people" }, near.map(({ m, d }) => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name),
+          note(m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? t.onDutyAway(d) : t.offDutyCall)),
+        h("a", { className: "patch quiet small", href: "tel:" + m.phone, "aria-label": m.name }, icon("call", 18), h("span", {}, m.phone))))) : note(t.noneOfOurs),
+        rule(), story];
+    };
+
+    function paint() {
+      const o = S.org;
+      if (!o) return;
+      dash.dataset.sec = sec;
+      text(name, o.name);
+      for (const [k, b] of Object.entries(secs)) b.setAttribute("aria-current", k === sec ? "page" : "false");
+      const ours = o.members.filter(m => m.status !== "pending"), asking = o.members.length - ours.length, total = o.shelters.reduce((a, s) => a + s.beds, 0);
+      text(secs.tonight.count, String(o.reports.length));
+      text(secs.people.count, asking ? t.nWaiting(asking) : String(ours.length));
+      secs.people.count.classList.toggle("warn", asking > 0);
+      text(secs.shelters.count, t.nBeds(total));
+      windows.forEach(b => b.setAttribute("aria-pressed", String(b.hours === o.hours)));
+      const counts = {};
+      o.reports.forEach(r => { counts[bucket(r)] = (counts[bucket(r)] ?? 0) + 1; });
+      kinds.forEach(b => { text(b.n, String(counts[b.kind] ?? 0)); b.setAttribute("aria-pressed", String(!off.has(b.kind))); b.classList.toggle("zero", !counts[b.kind]); });
+      text(onDuty, t.onDutyOf(ours.filter(m => m.onDuty).length, ours.length));
+      text(bedsFree, t.bedsFreeIn(total, o.shelters.length));
+      const shown = o.reports.filter(r => !off.has(bucket(r))), picked = o.reports.find(r => r.id === sel);
+      if (!picked) sel = null;
+      map.put(o, shown, sel);
+      const f = JSON.stringify(picked ? [sel, picked] : [shown, o.hasArea, Math.floor(Date.now() / 60000)]);
+      if (f !== feedSeen) {
+        const keep = feed.scrollTop;
+        feedSeen = f;
+        feed.replaceChildren(...[picked ? detail(o, picked) : queue(o, shown)].flat(2).filter(Boolean));
+        feed.scrollTop = keep;
+      }
+      const p = JSON.stringify([o.members, o.joinCode]);
+      if (p !== peopleSeen) {
+        peopleSeen = p;
+        text(code, o.joinCode.replace(/^(.{4})/, "$1 "));
+        text(url, core.joinLink());
+        waiting.replaceChildren(...o.members.filter(m => m.status === "pending").map(person));
+        joined.replaceChildren(...ours.map(person));
+        [waiting, joined].forEach((list, i) => hide(none[i], list.children.length > 0));
+      }
+      const sh = JSON.stringify(o.shelters);
+      if (sh !== sheltersSeen) {
+        if (sheltersSeen && JSON.parse(sheltersSeen).length < o.shelters.length) {  // just added one
+          form.hidden = true; open.hidden = false; shelterName.value = shelterPhone.value = ""; beds = 0;
+        }
+        sheltersSeen = sh;
+        places.replaceChildren(...o.shelters.map(shelter));
+        hide(noPlaces, o.shelters.length > 0);
+      }
+    }
+    return {
+      top: [dash], bottom: [],
+      update() {
+        addNow.disabled = S.busy || !shelterName.value.trim();
+        step.update(false, 500);
+        const s = Math.round((Date.now() - S.orgAt) / 1000);
+        text(live, !S.org ? "" : s < 20 ? t.live : t.updatedAgo(s));
+        live.classList.toggle("stale", s >= 20);
+        const now = JSON.stringify([S.org && { ...S.org, now: 0 }, S.lang]);
+        if (now !== seen || Date.now() - painted > 60000) { seen = now; painted = Date.now(); paint(); }
+      },
+    };
+  },
+
+  duty() {
+    const on = S.duty.onDuty, step = blankets(() => S.duty.blankets, core.setBlankets), none = note(t.noBlankets, "warn");
+    const press = on ? quiet(t.endDuty, () => core.setDuty(false)) : main(t.goOnDuty, () => core.setDuty(true));
+    return {
+      top: [rising(on ? t.onDuty : t.offDuty), body(on ? t.onDutyBody : t.offDutyBody, "soft"), S.memberOrg && note(t.dutySeen(S.memberOrg)), rule(),
+        h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step)],
+      bottom: [none, press],
+      update() {
+        step.update(on);
+        hide(none, on || S.duty.blankets > 0);
+        press.disabled = S.busy || (!on && S.duty.blankets === 0);
+      },
+    };
+  },
+
+  offer() {
+    const o = S.duty.offer, left = rolling("mid"), ball = yarnBall(80, true), far = t.away(o.distanceM), eta = rolling("huge pink");
+    ball.spin = .9;
+    stage.ball = ball.canvas;
+    const yes = main(t.accept, core.accept), no = link(t.decline, core.decline);
+    yes.classList.add("tall");
+    if (o.etaMin) eta.put(o.etaMin);
+    return {
+      top: [h("div", { className: "row between" }, h("div", { role: "alert" }, tag(o.urgency), rising(t.offerTitle)),
+        h("div", { className: "clock" }, ball.canvas, h("p", {}, left, h("span", { className: "note" }, t.seconds)))),
+      h("p", { className: "strong" }, S.lang === "hi" ? o.summaryHi : o.summaryEn),
+      facts(o), o.place && note(o.place),
+      o.askedTogether > 1 && note(t.askedTogether(o.askedTogether)),
+      o.etaMin ? h("div", { className: "amount" }, eta, h("span", { className: "mid pink" }, t.minutes), h("span", { className: "mid soft" }, far)) : h("p", { className: "big pink" }, far)],
+      bottom: [yes, no],
+      update() {
+        const n = Math.max(0, Math.floor((S.duty.offer.expiresAt - Date.now()) / 1000));
+        left.put(n);
+        left.classList.toggle("warn", n <= 10);
+        yes.disabled = S.busy || n === 0;
+        no.disabled = S.busy;
+      },
+    };
+  },
+
+  job() {
+    const j = S.duty.job, here = j.status === "ARRIVED", sh = j.shelter;
+    const listen = j.audioUrl && quiet(t.playRecording, () => core.play(j.audioUrl), "play");
+    const press = [];
+    const add = b => { press.push(b); return b; };
+    const ends = here && [
+      add(main(t.outBlanket, () => core.resolve("BLANKET"))), sh && add(quiet(t.outShelter, () => { beds = true; draw(); })),
+      add(quiet(t.outRefused, () => core.resolve("REFUSED"))), add(quiet(t.outNotFound, () => core.resolve("NOT_FOUND"))), rule()];
+    return {
+      top: [rising(here ? t.howDidItGo : t.jobTitle), ends, h("div", {}, tag(j.urgency)),
+        h("p", { className: "strong" }, S.lang === "hi" ? j.summaryHi : j.summaryEn),
+        facts(j), note([j.place, j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
+        j.maybeDuplicate && note(t.maybeDuplicate, "warn"),
+        h("div", { className: "pair" }, go(t.navigate, directions(j), "route"), listen), rule(),
+        sh ? [h("p", { className: "strong" }, S.lang === "hi" ? sh.nameHi : sh.name), note(`${t.shelterHeld}, ${t.away(sh.distanceM)}`),
+          note(t.bedsAge(sh.ageMin), sh.ageMin < 180 ? "" : "warn"),
+          h("div", { className: "pair" }, go(t.navigate, directions(sh), "route"), add(quiet(t.shelterFull, core.shelterFull))),
+          sh.phone && h("a", { className: "patch quiet", href: "tel:" + sh.phone }, icon("call"), h("span", {}, sh.phone))] : note(t.noShelter)].flat(),
+      bottom: here ? [emergencyBar()] : [add(main(t.arrived, core.arrived)), add(link(t.cantMakeIt, core.release)), rule(), emergencyBar()],
+      update() {
+        press.forEach(b => { b.disabled = S.busy; });
+        if (listen) { text(listen.lastElementChild, S.playing ? t.stopRecording : t.playRecording); listen.firstElementChild.replaceWith(icon(S.playing ? "stop" : "play")); }
+      },
+    };
+  },
+
+  beds() {
+    let n = 5;
+    const step = blankets(() => n, v => { n = v; step.update(false, 500); });
+    const end = count => { beds = false; core.resolve("SHELTER", count); };
+    return { top: [rising(t.bedsLeft), step], bottom: [main(t.done, () => end(n)), link(t.skip, () => end())], update: () => step.update(false, 500) };
+  },
+};
+
+/** Fades and settles into place, each a beat after the last. */
+function appear(el, turn) {
+  el.classList.add("appear");
+  el.style.animationDelay = 180 + turn * 90 + "ms";
+  return el;
+}
+
+const tag = u => h("span", { className: "tag " + u }, t.urgency[u] ?? t.urgency.normal);
+// What the reporter said, as chips. ask: also show what they didn't say, so the volunteer checks.
+const facts = (x, ask = true) => {
+  const tags = (x.tags ?? []).filter(c => t.tag[c]), chips = [];
+  if (x.peopleSaid !== false) chips.push([t.people(x.people), ""]);
+  else if (ask) chips.push([t.unsaid.people, "unsaid"]);
+  if (ask && x.urgency !== "critical" && !tags.some(c => c === "awake" || c === "asleep")) chips.push([t.unsaid.awake, "unsaid"]);
+  tags.forEach(c => chips.push([t.tag[c], c === "awake" || c === "asleep" ? "" : "care"]));
+  return h("ul", { className: "said", "aria-label": t.youSaid }, chips.map(([s, c]) => h("li", { className: c }, s)));
+};
+const minutesLeft = r => Math.max(0, Math.ceil((r.etaMin ?? 0) - (Date.now() / 1000 - (r.claimedAt ?? 0)) / 60));
+const headline = r => ({
+  RECEIVED: () => [t.stReceived, t.stReceivedBody], DISPATCHING: () => [t.stLooking, t.stLookingBody],
+  OFFERED: () => [t.stOffered, t.stOfferedBody], CLAIMED: () => [t.stClaimed(r.volunteerName), t.stClaimedSoon],
+  ARRIVED: () => [t.stArrived, t.stArrivedBody(r.volunteerName)], UNFILLED: () => [t.stUnfilled, t.stUnfilledBody],
+  RESOLVED: () => [t.stResolved, t.outcome[r.outcome] ?? t.outcome.NOT_FOUND],
+})[r.status]?.() ?? [t.stReceived, t.stReceivedBody];
+
+/** What has happened so far, strung on one length of yarn. The newest knot is still being tied. */
+function timeline() {
+  const el = h("ol", { className: "timeline" });
+  const strand = `<svg viewBox="0 0 12 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M6 0${
+    Array.from({ length: 24 }, (_, i) => `L${(6 + 3.5 * Math.sin((i + 1) / 24 * 2 * Math.PI)).toFixed(2)} ${((i + 1) / .24).toFixed(1)}`).join("")}"/></svg>`;
+  const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+  el.put = r => {
+    const steps = r.timeline.filter(e => t.step[e.code]), first = el.children.length === 0;
+    // A report that joins an earlier one takes over its history, so steps already shown can change.
+    const same = [...el.children].findIndex((row, i) => row.dataset.at !== `${steps[i]?.t}${steps[i]?.code}`);
+    if (same >= 0) [...el.children].slice(same).forEach(row => row.remove());
+    steps.slice(el.children.length).forEach((e, i) => {
+      const row = h("li", {}, h("span", {}, t.step[e.code](e.name, e.n)), h("time", {}, clock.format(e.t * 1000).replace(/\s?[ap]m/i, "")));
+      row.dataset.at = `${e.t}${e.code}`;
+      row.insertAdjacentHTML("afterbegin", strand);
+      row.style.setProperty("--wait", (first ? 250 : 0) + i * 130 + "ms");
+      el.append(row);
+    });
+    el.classList.toggle("live", !core.finished(r));
+  };
+  return el;
+}
+
+// -------------------------------------------------------- which screen ---
+
+let beds = false, open = null;
+const isEmergency = r => r.emergency && (r.status === "EMERGENCY" || (r.merged && !core.finished(r)));
+
+const mode = () => core.modes().includes(S.tab) ? S.tab : "report";
+
+function where() {
+  // Recording and an incoming request take the whole screen: nothing else matters then.
+  if (S.duty.offer) return "offer";
+  if (S.draft?.kind === "recording") return "listen";
+  if (S.draft?.kind === "sending") return "send";
+  if (S.tab === "volunteer") return !S.member ? (S.pending ? "pending" : "join") : S.duty.job ? (beds ? "beds" : "job") : "duty";
+  if (S.tab === "ngo" && S.coordinator) return "ngo";
+  if (S.draft) return "failed";
+  return S.report ? (isEmergency(S.report) ? "emergency" : "track") : "ask";
+}
+
+/** How much of the reporter's blanket is knitted. Creeps on while waiting; whole when help is there. */
+function progress(r, clock) {
+  const asked = r.timeline.filter(e => e.code === "OFFERED").length;
+  if (r.status === "ARRIVED" || r.status === "RESOLVED") return 1;
+  if (r.status === "UNFILLED") return .5;
+  if (r.status === "CLAIMED") return .72;
+  const base = { RECEIVED: .29, DISPATCHING: .36, OFFERED: Math.min(.58, .44 + .06 * Math.max(0, asked - 1)) }[r.status] ?? .29;
+  const waited = Math.max(0, clock / 1000 - (r.timeline.at(-1)?.t ?? clock / 1000));
+  return base + .08 * (1 - Math.exp(-waited / 30));
+}
+
+let woven = { of: null, as: House };
+const voice = () => (woven.of === S.weave ? woven : woven = { of: S.weave, as: fromVoice(S.weave) }).as;
+
+function scene(here) {
+  switch (here) {
+    case "listen": {
+      const { began, level } = S.draft, n = S.weave.length;
+      return { pattern: voice(), rows: at => HEM + Math.min((at - began) / 1000 * WEAVE_ROWS / MAX_SECONDS, n), wind: .5, voice: level, space: 1 };
+    }
+    case "send": case "emergency": return { pattern: voice(), visible: 0 };
+    case "failed": return { pattern: voice(), visible: .62, space: .68 };
+    case "track": {
+      const r = S.report, over = r.status === "ARRIVED" || r.status === "RESOLVED";
+      return {
+        pattern: S.weave.length ? voice() : fromId(r.id), rows: at => progress(r, at) * (ROWS + 1), space: over ? 1 : .74,
+        knitting: !core.finished(r) && r.status !== "CLAIMED" && !over, wind: over ? .7 : 1,
+      };
+    }
+    case "offer": {
+      const o = S.duty.offer;
+      return { pattern: fromId(o.id), rows: at => Math.max(0, o.expiresAt - at) / 1000 / (o.offerSeconds ?? 60) * .74 * ROWS, space: .76 };
+    }
+    case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
+    case "join": case "pending": return { pattern: House, visible: .36 };
+    case "ngo": return { pattern: House, visible: 0 };
+    case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
+    default: return { pattern: House, visible: S.typing ? .34 : 1 };
+  }
+}
+
+function draw() {
+  t = words[S.lang];
+  if (S.duty.job?.status !== "ARRIVED") beds = false;
+  const here = where(), j = S.duty.job, o = S.duty.offer;
+  const key = [here, S.lang, S.coordinator, here === "join" && [S.joinCode, S.joinOrg], here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
+    here === "job" && [j.id, j.status, j.shelter?.name, j.reports], here === "emergency" && S.report.id].join("|");
+  const look = scene(here);
+  stage.show(look);
+  document.documentElement.style.setProperty("--clear", Math.max(64, stage.wide ? 64 : stage.height * (look.space ?? look.visible ?? 1) + 4) + "px");
+  if (open?.key !== key) {
+    stage.ball = null;
+    const s = screens[here](), top = h("div", { className: "top" }, s.top.flat()), bottom = h("div", { className: "bottom" }, s.bottom.flat());
+    const page = h("section", { className: "page" + (s.middle ? " middle" : "") }, top, bottom);
+    const fade = () => top.style.setProperty("--fade", Math.min(44, Math.max(0, top.scrollHeight - top.clientHeight - top.scrollTop)) + "px");
+    top.addEventListener("scroll", fade, { passive: true });
+    $("screen").replaceChildren(page);
+    open = { key, update: s.update, fade };
+    stage.stir();
+    document.documentElement.lang = S.lang;
+    document.title = t.name;
+    document.body.className = here;
+    text($("name"), t.name);
+    text($("language"), t.other);
+    $("language").lang = S.lang === "hi" ? "en" : "hi";
+    $("modes").replaceChildren(...core.modes().map(m => h("button", { type: "button", role: "menuitem", "aria-current": String(m === mode()),
+      onclick: () => { $("modes").hidden = true; core.openTab(m); } }, t.modes[m])));
+  }
+  open.update?.();
+  open.fade();
+  const step = [S.report?.status, j?.status].join();
+  if (step !== draw.step) stage.stir();
+  draw.step = step;
+  const notice = S.notice && !["badInvite", "badPhone"].includes(S.notice) ? t[S.notice] : "";
+  text($("notice"), notice);
+  hide($("notice"), !notice);
+  // One switch instead of tabs: to the other side when there are two, a short menu when there are three.
+  const others = core.modes().filter(m => m !== mode()), switcher = $("mode");
+  hide(switcher, ["offer", "listen", "send", "emergency"].includes(here));
+  text(switcher, others.length === 1 ? t.modes[others[0]] : `${t.modeShort[mode()]} ▾`);
+  switcher.setAttribute("aria-haspopup", String(others.length > 1));
+  switcher.setAttribute("aria-expanded", String(!$("modes").hidden));
+  if (switcher.hidden) $("modes").hidden = true;
+  core.attend(t);
+}
+
+$("language").onclick = () => core.setLang(S.lang === "hi" ? "en" : "hi");
+$("notice").onclick = () => core.set({ notice: null });
+$("mode").onclick = () => {
+  const others = core.modes().filter(m => m !== mode());
+  if (others.length === 1) return core.openTab(others[0]);
+  $("modes").hidden = !$("modes").hidden;
+  draw();
+};
+addEventListener("click", e => { if (!$("modes").hidden && !e.target.closest("#modes, #mode")) { $("modes").hidden = true; draw(); } });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("modes").hidden) { $("modes").hidden = true; $("mode").focus(); draw(); } });
+core.onChange(draw);
+addEventListener("resize", draw);
+document.fonts?.ready.then(draw);
+draw();
+// Clocks on screen: the countdown, and the minutes until a volunteer arrives.
+setInterval(() => { if (S.duty.offer) open.update(); }, 100);
+setInterval(() => { if (!S.duty.offer && !document.hidden) draw(); }, 5000);
+navigator.serviceWorker?.register("sw.js").catch(() => {});
+core.resume();

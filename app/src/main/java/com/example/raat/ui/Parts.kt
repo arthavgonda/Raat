@@ -1,0 +1,196 @@
+package com.example.raat.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.raat.LocalStrings
+import com.example.raat.Said
+import com.example.raat.ui.theme.Fir
+import com.example.raat.ui.theme.Kohl
+import com.example.raat.ui.theme.Lichen
+import com.example.raat.ui.theme.Rani
+import com.example.raat.ui.theme.Seam
+import com.example.raat.ui.theme.Siren
+import com.example.raat.ui.theme.Wool
+
+private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+    .addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
+
+/** The few Material icons in use, inline, instead of a dependency. */
+object Glyph {
+    val Mic = icon("mic", "M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z")
+    val Call = icon("call", "M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z")
+    val Pin = icon("pin", "M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,11.5c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5 2.5,1.12 2.5,2.5 -1.12,2.5 -2.5,2.5z")
+    val Plus = icon("plus", "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
+    val Minus = icon("minus", "M19,13H5v-2h14v2z")
+    val Play = icon("play", "M8,5v14l11,-7z")
+    val Stop = icon("stop", "M6,6h12v12H6z")
+    val Route = icon("route", "M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3 0.71,-0.71z")
+}
+
+/** Content that scrolls when it must, with the actions pinned where a thumb reaches. */
+@Composable
+fun Page(bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().fadeBelow(scroll).verticalScroll(scroll).padding(top = 10.dp, bottom = 10.dp),
+            Arrangement.spacedBy(8.dp), content = content,
+        )
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), content = bottom)
+    }
+}
+
+/** Text that continues below melts away instead of being cut through the middle. */
+private fun Modifier.fadeBelow(scroll: ScrollState) =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val h = 44.dp.toPx() * ((scroll.maxValue - scroll.value) / 60f).coerceIn(0f, 1f)
+        if (h > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - h, size.height), blendMode = BlendMode.DstIn)
+    }
+
+/** The one thing to do on a screen: a pink patch, sewn on. Tall for cold hands and gloves. */
+@Composable
+fun MainButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    icon: ImageVector? = null, color: Color = Rani, onColor: Color = Kohl,
+) = Patch(text, onClick, modifier.fillMaxWidth().heightIn(min = 68.dp), enabled, icon, if (enabled) color else Fir, if (enabled) onColor else Lichen, enabled)
+
+@Composable
+fun QuietButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
+) = Patch(text, onClick, modifier.heightIn(min = 54.dp), enabled, icon, Fir, if (enabled) Wool else Lichen, false)
+
+@Composable
+private fun Patch(
+    text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, icon: ImageVector?, color: Color, onColor: Color, sewn: Boolean,
+) {
+    val source = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.squash(source).then(modifier).clip(shape).background(color)
+            .then(if (sewn) Modifier.stitched(onColor.copy(alpha = .55f), 20.dp) else Modifier)
+            .clickable(source, null, enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+        Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), onColor)
+        Text(text, color = onColor, textAlign = TextAlign.Center, style = if (sewn) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val source = remember { MutableInteractionSource() }
+    Box(Modifier.squash(source).then(modifier).clickable(source, null, enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 4.dp), Alignment.Center) {
+        Text(text, color = if (enabled) Lichen else Seam, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = Lichen, style = MaterialTheme.typography.bodyMedium)
+
+/** A running stitch between two things, in place of putting each in a box. */
+@Composable
+fun StitchRule(modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().height(14.dp)) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 7.dp.toPx()))
+    drawLine(Seam, Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(), StrokeCap.Round, dash)
+}
+
+/**
+ * What the reporter said, as chips: how many, awake or asleep, then what they need.
+ * ask: also show what was not said, as dashed chips, so the volunteer knows to check.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Facts(said: Said, urgency: String = "", ask: Boolean = true) {
+    val s = LocalStrings.current
+    val tags = said.tags.filter { it in s.tags }
+    val awakeKnown = tags.any { it == "awake" || it == "asleep" }
+    val chips = buildList {
+        if (said.peopleSaid) add(s.people(said.people) to Seam) else if (ask) add(s.unsaidPeople to null)
+        if (ask && urgency != "critical" && !awakeKnown) add(s.unsaidAwake to null)
+        tags.forEach { add(s.tags.getValue(it) to if (it == "awake" || it == "asleep") Seam else Rani) }
+    }
+    if (chips.isEmpty()) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((text, edge) in chips) Text(
+            text,
+            Modifier.drawBehind {
+                val w = 1.6.dp.toPx()
+                drawRoundRect(
+                    edge ?: Seam, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(10.dp.toPx()),
+                    Stroke(w, pathEffect = if (edge == null) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null),
+                )
+            }.padding(horizontal = 11.dp, vertical = 3.dp),
+            color = if (edge == null) Lichen else Wool,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (edge == null) FontWeight.Normal else FontWeight.Bold),
+        )
+    }
+}
+
+/** Present on every reporting screen: danger never waits for the app. */
+@Composable
+fun EmergencyBar(onCall: () -> Unit, modifier: Modifier = Modifier) {
+    val s = LocalStrings.current
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier.squash(source).then(modifier).fillMaxWidth().clickable(source, null, role = Role.Button, onClick = onCall),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Text(s.notWaking, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Row(
+            Modifier.clip(CircleShape).background(Siren).heightIn(min = 48.dp).padding(horizontal = 18.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Icon(Glyph.Call, null, Modifier.size(18.dp), Color.White)
+            Text(s.call112, color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}

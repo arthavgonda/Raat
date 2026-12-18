@@ -1,0 +1,290 @@
+package com.example.raat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.raat.Duty
+import com.example.raat.Job
+import com.example.raat.Lang
+import com.example.raat.LocalLang
+import com.example.raat.LocalStrings
+import com.example.raat.Offer
+import com.example.raat.ui.theme.Fir
+import com.example.raat.ui.theme.Haldi
+import com.example.raat.ui.theme.Kohl
+import com.example.raat.ui.theme.Lichen
+import com.example.raat.ui.theme.Rani
+import com.example.raat.ui.theme.Seam
+import com.example.raat.ui.theme.Wool
+import kotlinx.coroutines.delay
+
+interface VolunteerActions {
+    fun join(name: String, code: String, blankets: Int, phone: String) {}
+    fun otherCode() {}
+    fun setBlankets(n: Int) {}
+    fun setDuty(on: Boolean) {}
+    fun accept() {}
+    fun decline() {}
+    fun play(url: String) {}
+    fun navigate(lat: Double, lng: Double) {}
+    fun dial(phone: String) {}
+    fun arrived() {}
+    fun shelterFull() {}
+    fun resolve(outcome: String, bedsLeft: Int?) {}
+    fun release() {}
+    fun call112() {}
+}
+
+@Composable
+fun JoinScreen(busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions) {
+    val s = LocalStrings.current
+    var name by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var blankets by rememberSaveable { mutableIntStateOf(1) }
+    Page(bottom = {
+        MainButton(s.join, { go.join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && code.isNotBlank())
+    }) {
+        Rising(s.joinTitle, MaterialTheme.typography.displaySmall)
+        Text(s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(4.dp))
+        Field(s.yourName, name, KeyboardCapitalization.Words) { name = it.take(40) }
+        Field(s.inviteCode, code, KeyboardCapitalization.Characters, if (badInvite) s.badInvite else s.inviteHelp, badInvite) { code = it.take(40) }
+        Field(s.yourPhone, phone, KeyboardCapitalization.None, if (badPhone) s.badPhone else s.phoneHelp, badPhone, KeyboardType.Phone) {
+            phone = it.filter { c -> c.isDigit() || c in " +-" }.take(16)
+        }
+        Blankets(blankets) { blankets = it }
+    }
+}
+
+/** Joined an NGO; its coordinator has not said yes yet. */
+@Composable
+fun PendingScreen(org: String, go: VolunteerActions) {
+    val s = LocalStrings.current
+    Page(bottom = { LinkButton(s.otherCode, go::otherCode, Modifier.align(Alignment.CenterHorizontally)) }) {
+        Rising(s.pendingTitle(org), MaterialTheme.typography.displaySmall)
+        Text(s.pendingBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+        Note(s.pendingLeave)
+    }
+}
+
+@Composable
+private fun Field(
+    label: String, value: String, caps: KeyboardCapitalization, help: String? = null, error: Boolean = false,
+    keys: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit,
+) = OutlinedTextField(
+    value, onChange, Modifier.fillMaxWidth(), label = { Text(label, style = MaterialTheme.typography.bodyMedium) }, singleLine = true, isError = error,
+    supportingText = help?.let { { Text(it, style = MaterialTheme.typography.labelSmall, color = if (error) Haldi else Lichen) } },
+    textStyle = MaterialTheme.typography.titleLarge, shape = RoundedCornerShape(18.dp),
+    keyboardOptions = KeyboardOptions(capitalization = caps, autoCorrectEnabled = false, keyboardType = keys),
+    colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = Rani, unfocusedBorderColor = Seam, focusedLabelColor = Rani, unfocusedLabelColor = Lichen,
+        cursorColor = Rani, errorBorderColor = Haldi, errorLabelColor = Haldi, errorCursorColor = Haldi,
+    ),
+)
+
+@Composable
+private fun Blankets(n: Int, onChange: ((Int) -> Unit)?) {
+    val s = LocalStrings.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text(s.blanketsYouHave, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (onChange != null) Stepper(n, 0..50, onChange) else Rolling(n, MaterialTheme.typography.displaySmall, color = Rani)
+    }
+}
+
+@Composable
+private fun Stepper(n: Int, range: IntRange, onChange: (Int) -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RoundButton(Glyph.Minus, "−1", n > range.first) { onChange(n - 1) }
+        Box(Modifier.widthIn(min = 64.dp), Alignment.Center) { Rolling(n, MaterialTheme.typography.displaySmall, color = Rani) }
+        RoundButton(Glyph.Plus, "+1", n < range.last) { onChange(n + 1) }
+    }
+
+@Composable
+private fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.squash(source).size(52.dp).clip(CircleShape).background(Fir)
+            .clickable(source, null, enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(24.dp), if (enabled) Wool else Seam) }
+}
+
+@Composable
+fun DutyScreen(d: Duty, busy: Boolean, go: VolunteerActions, org: String = "") {
+    val s = LocalStrings.current
+    Page(bottom = {
+        if (d.onDuty) QuietButton(s.endDuty, { go.setDuty(false) }, Modifier.fillMaxWidth(), !busy)
+        else {
+            if (d.blankets == 0) Text(s.noBlankets, color = Haldi, style = MaterialTheme.typography.bodyMedium)
+            MainButton(s.goOnDuty, { go.setDuty(true) }, enabled = !busy && d.blankets > 0)
+        }
+    }) {
+        Rising(if (d.onDuty) s.onDuty else s.offDuty, MaterialTheme.typography.displaySmall)
+        Text(if (d.onDuty) s.onDutyBody else s.offDutyBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+        if (org.isNotEmpty()) Note(s.dutySeen(org))
+        StitchRule()
+        Blankets(d.blankets, if (d.onDuty) null else go::setBlankets)
+    }
+}
+
+@Composable
+fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions) {
+    val s = LocalStrings.current
+    val type = MaterialTheme.typography
+    val clock = LocalNow.current
+    val haptic = LocalHapticFeedback.current
+    var now by remember { mutableLongStateOf(clock()) }
+    LaunchedEffect(o.id) {
+        while (true) {
+            now = clock()
+            delay(100)
+        }
+    }
+    val left = ((o.expiresAt - now).coerceAtLeast(0) / 1000).toInt()
+    LaunchedEffect(left) { if (left in 1..5) haptic.performHapticFeedback(HapticFeedbackType.ToggleOn) }
+    Page(bottom = {
+        MainButton(s.accept, {
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            go.accept()
+        }, Modifier.heightIn(min = 84.dp), enabled = !busy && left > 0)
+        LinkButton(s.decline, go::decline, Modifier.align(Alignment.CenterHorizontally), enabled = !busy)
+    }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Tag(o.urgency)
+                Rising(s.offerTitle, type.displaySmall)
+            }
+            // The yarn pulled out of the blanket winds up here while the seconds run down.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                YarnBall(80.dp, spin = .9f, tied = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Rolling(left, type.headlineMedium, color = if (left <= 10) Haldi else Wool)
+                    Text(s.seconds, Modifier.padding(start = 5.dp), color = Lichen, style = type.bodyMedium)
+                }
+            }
+        }
+        Text(if (LocalLang.current == Lang.HI) o.summaryHi else o.summaryEn, style = type.titleLarge)
+        Facts(o.said, o.urgency)
+        if (o.place.isNotBlank()) Note(o.place)
+        if (o.askedTogether > 1) Note(s.askedTogether(o.askedTogether))
+        if (o.etaMin != null) Amount(o.etaMin, s.minutes, s.away(null, o.distanceM))
+        else Text(s.away(null, o.distanceM), color = Rani, style = type.displaySmall)
+    }
+}
+
+@Composable
+private fun Tag(urgency: String) {
+    val color = if (urgency == "critical") Haldi else if (urgency == "high") Rani else Wool
+    Text(
+        LocalStrings.current.urgency(urgency),
+        Modifier.clip(RoundedCornerShape(8.dp)).background(color).padding(horizontal = 10.dp, vertical = 2.dp),
+        color = Kohl, style = MaterialTheme.typography.labelMedium,
+    )
+}
+
+@Composable
+fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions) {
+    val s = LocalStrings.current
+    val type = MaterialTheme.typography
+    val hindi = LocalLang.current == Lang.HI
+    var askBeds by rememberSaveable(j.id) { mutableStateOf(false) }
+    val here = j.status == "ARRIVED"
+    if (askBeds) return BedsLeft(busy) { go.resolve("SHELTER", it) }
+    Page(bottom = {
+        if (!here) {
+            MainButton(s.arrived, go::arrived, enabled = !busy)
+            LinkButton(s.cantMakeIt, go::release, Modifier.align(Alignment.CenterHorizontally), enabled = !busy)
+        } else EmergencyBar(go::call112)
+    }) {
+        Rising(if (here) s.howDidItGo else s.jobTitle, type.displaySmall)
+        if (here) {
+            MainButton(s.outBlanket, { go.resolve("BLANKET", null) }, enabled = !busy)
+            if (j.shelter != null) QuietButton(s.outShelter, { askBeds = true }, Modifier.fillMaxWidth(), !busy)
+            QuietButton(s.outRefused, { go.resolve("REFUSED", null) }, Modifier.fillMaxWidth(), !busy)
+            QuietButton(s.outNotFound, { go.resolve("NOT_FOUND", null) }, Modifier.fillMaxWidth(), !busy)
+            StitchRule()
+        }
+        Tag(j.urgency)
+        Text(if (hindi) j.summaryHi else j.summaryEn, style = type.titleLarge)
+        Facts(j.said, j.urgency)
+        Note(listOfNotNull(j.place.ifBlank { null }, if (j.reports > 1) s.alsoReported(j.reports) else null).joinToString(", "))
+        if (j.maybeDuplicate) Text(s.maybeDuplicate, color = Haldi, style = type.bodyMedium)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            QuietButton(s.navigate, { go.navigate(j.lat, j.lng) }, Modifier.weight(1f), icon = Glyph.Route)
+            j.audioUrl?.let {
+                QuietButton(if (playing) s.stopRecording else s.playRecording, { go.play(it) }, Modifier.weight(1f), icon = if (playing) Glyph.Stop else Glyph.Play)
+            }
+        }
+        StitchRule()
+        val sh = j.shelter
+        if (sh == null) Note(s.noShelter) else {
+            Text(if (hindi) sh.nameHi else sh.name, style = type.titleLarge)
+            Note("${s.shelterHeld}, ${s.away(null, sh.distanceM)}")
+            Text(s.bedsAge(sh.ageMin), color = if (sh.ageMin < 180) Lichen else Haldi, style = type.bodyMedium)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                QuietButton(s.navigate, { go.navigate(sh.lat, sh.lng) }, Modifier.weight(1f), icon = Glyph.Route)
+                QuietButton(s.shelterFull, go::shelterFull, Modifier.weight(1f), !busy)
+            }
+            if (sh.phone.isNotBlank()) QuietButton(sh.phone, { go.dial(sh.phone) }, Modifier.fillMaxWidth(), icon = Glyph.Call)
+        }
+        if (!here) {
+            StitchRule()
+            EmergencyBar(go::call112)
+        }
+    }
+}
+
+@Composable
+private fun BedsLeft(busy: Boolean, finish: (Int?) -> Unit) {
+    val s = LocalStrings.current
+    var n by rememberSaveable { mutableIntStateOf(5) }
+    Page(bottom = {
+        MainButton(s.done, { finish(n) }, enabled = !busy)
+        LinkButton(s.skip, { finish(null) }, Modifier.align(Alignment.CenterHorizontally), enabled = !busy)
+    }) {
+        Rising(s.bedsLeft, MaterialTheme.typography.displaySmall)
+        Spacer(Modifier.height(20.dp))
+        Stepper(n, 0..500) { n = it }
+    }
+}

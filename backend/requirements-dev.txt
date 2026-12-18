@@ -1,0 +1,5 @@
+-r requirements-agent.txt
+boto3
+moto[dynamodb,s3]==5.2.7
+pytest
+cfn-lint

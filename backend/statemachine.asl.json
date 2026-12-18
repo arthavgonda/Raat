@@ -1,0 +1,140 @@
+{
+  "Comment": "One report, from transcript to a person helped.",
+  "StartAt": "Begin",
+  "States": {
+    "Begin": {
+      "Type": "Choice",
+      "Choices": [
+        { "And": [ { "Variable": "$.resume", "IsPresent": true },
+                   { "Variable": "$.resume", "BooleanEquals": true } ],
+          "Next": "PickVolunteer" }
+      ],
+      "Default": "StartTranscript"
+    },
+    "StartTranscript": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "transcribe_start", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2 } ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Triage" } ],
+      "Next": "TranscriptReady"
+    },
+    "TranscriptReady": {
+      "Type": "Choice",
+      "Choices": [ { "Variable": "$.ready", "BooleanEquals": true, "Next": "Triage" } ],
+      "Default": "WaitForTranscript"
+    },
+    "WaitForTranscript": { "Type": "Wait", "Seconds": 3, "Next": "PollTranscript" },
+    "PollTranscript": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "transcribe_poll", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2 } ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Triage" } ],
+      "Next": "TranscriptReady"
+    },
+    "Triage": {
+      "Type": "Task",
+      "Comment": "The Strands agent. If it fails or is slow, rules take over.",
+      "Resource": "${AgentArn}",
+      "Parameters": { "state.$": "$" },
+      "TimeoutSeconds": 45,
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "TriageByRules" } ],
+      "Next": "Triaged"
+    },
+    "TriageByRules": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "triage_rules", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 } ],
+      "Next": "Triaged"
+    },
+    "Triaged": {
+      "Type": "Choice",
+      "Choices": [ { "Variable": "$.outcome", "StringEquals": "NEW", "Next": "PickVolunteer" } ],
+      "Default": "Done"
+    },
+    "PickVolunteer": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "pick", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 } ],
+      "Next": "Picked"
+    },
+    "Picked": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.next", "StringEquals": "OFFER", "Next": "OfferJob" },
+        { "Variable": "$.next", "StringEquals": "CLAIMED", "Next": "AwaitArrival" },
+        { "Variable": "$.next", "StringEquals": "WAIT", "Next": "WaitForVolunteers" }
+      ],
+      "Default": "GiveUp"
+    },
+    "WaitForVolunteers": { "Type": "Wait", "SecondsPath": "$.waitSeconds", "Next": "PickVolunteer" },
+    "OfferJob": {
+      "Type": "Task",
+      "Comment": "Pauses, at no cost, until the volunteer taps or the time runs out.",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${WorkerArn}",
+        "Payload": { "op": "offer", "state.$": "$", "token.$": "$$.Task.Token" }
+      },
+      "TimeoutSecondsPath": "$.offerSeconds",
+      "ResultPath": "$.reply",
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "ExpireOffer" } ],
+      "Next": "Answered"
+    },
+    "Answered": {
+      "Type": "Choice",
+      "Choices": [ { "Variable": "$.reply.action", "StringEquals": "accepted", "Next": "AwaitArrival" } ],
+      "Default": "PickVolunteer"
+    },
+    "ExpireOffer": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "expire", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 } ],
+      "Next": "AfterWait"
+    },
+    "AwaitArrival": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${WorkerArn}",
+        "Payload": { "op": "await_arrival", "state.$": "$", "token.$": "$$.Task.Token" }
+      },
+      "TimeoutSeconds": 2700,
+      "ResultPath": "$.reply",
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "ArrivalTimeout" } ],
+      "Next": "Finished"
+    },
+    "Finished": {
+      "Type": "Choice",
+      "Choices": [ { "Variable": "$.reply.action", "StringEquals": "released", "Next": "PickVolunteer" } ],
+      "Default": "Done"
+    },
+    "ArrivalTimeout": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "arrival_timeout", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 } ],
+      "Next": "AfterWait"
+    },
+    "GiveUp": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": { "op": "give_up", "state.$": "$" },
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 } ],
+      "Next": "AfterWait"
+    },
+    "AfterWait": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.next", "StringEquals": "PICK", "Next": "PickVolunteer" },
+        { "Variable": "$.next", "StringEquals": "CLAIMED", "Next": "AwaitArrival" }
+      ],
+      "Default": "Done"
+    },
+    "Done": { "Type": "Succeed" }
+  }
+}

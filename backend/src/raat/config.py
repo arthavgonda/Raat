@@ -1,0 +1,33 @@
+"""Everything tunable lives here, read once from the environment."""
+import os
+
+TABLE = os.environ.get("TABLE", "raat")
+BUCKET = os.environ.get("BUCKET", "raat-audio")
+STATE_MACHINE_ARN = os.environ.get("STATE_MACHINE_ARN", "")
+MODEL_ID = os.environ.get("MODEL_ID", "global.anthropic.claude-haiku-5-5")
+INVITE_SHA256 = os.environ.get("INVITE_SHA256", "")
+EMERGENCY_NUMBER = os.environ.get("EMERGENCY_NUMBER", "112")
+USE_LOCATION = os.environ.get("USE_LOCATION", "1") == "1"
+
+# --- cost controls -------------------------------------------------------
+# Ceiling per calendar month for pay-per-use AI (Bedrock + Transcribe +
+# Location). When it is reached the app keeps working on rules alone.
+AI_BUDGET_USD = float(os.environ.get("AI_BUDGET_USD", "6"))
+# Each workflow costs about $0.001, so this bounds them at about $6 a month.
+REPORTS_PER_DAY = int(os.environ.get("REPORTS_PER_DAY", "200"))
+MAX_AUDIO_BYTES = 400_000
+MAX_TEXT_CHARS = 600
+REPORTS_PER_DEVICE_PER_DAY = int(os.environ.get("REPORTS_PER_DEVICE_PER_DAY", "10"))
+POLL_IDLE_S = int(os.environ.get("POLL_IDLE_S", "10"))
+POLL_ACTIVE_S = int(os.environ.get("POLL_ACTIVE_S", "4"))
+
+# --- dispatch policy -----------------------------------------------------
+OFFER_SECONDS = {"critical": 30, "high": 45, "normal": 60}
+WAVE_SIZE = 3  # asked at once; the first to tap goes, like a ride app
+SEARCH_RADIUS_KM = [4, 8, 12, 15]  # widens each time nobody is found
+ROUND_WAIT_S = 60
+DUTY_STALE_S = 360  # a phone silent this long is treated as off duty
+DEDUPE_HOURS = 3
+DEDUPE_MAX_M = 150
+SHELTER_STALE_H = 3
+DATA_TTL_DAYS = 30

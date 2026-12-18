@@ -1,0 +1,210 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Raat, a cold-wave night dispatcher. Nothing here bills while idle.
+
+Parameters:
+  InviteSha256:
+    Type: String
+    NoEcho: true
+    Description: SHA-256 of the volunteer invite code
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Where to send budget alerts (optional)
+  ModelId:
+    Type: String
+    Default: amazon.nova-micro-v1:0
+    Description: Bedrock base model id. deploy.sh picks the cheapest one this account can use.
+  ModelProfile:
+    Type: String
+    Default: ""
+    AllowedValues: ["", "global.", "us."]
+    Description: Cross-region profile prefix, or empty to call the model in this region
+  AiBudgetUsd:
+    Type: String
+    Default: "6"
+    Description: Monthly cap for Bedrock, Transcribe and Location. Past it, rules take over.
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 15
+    LoggingConfig:
+      # Drops the start/end/report lines, which would cost more than the app's own logs.
+      LogFormat: JSON
+      ApplicationLogLevel: INFO
+      SystemLogLevel: WARN
+    Environment:
+      Variables:
+        TABLE: !Ref Table
+        BUCKET: !Ref Audio
+        MODEL_ID: !Sub "${ModelProfile}${ModelId}"
+        AI_BUDGET_USD: !Ref AiBudgetUsd
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  Audio:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - { Id: forget-voices, Status: Enabled, ExpirationInDays: 1 }
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      # 3.2 a second supports about 20 volunteers on duty. Running flat out for a
+      # whole month costs about $12, so a flood cannot break the budget.
+      DefaultRouteSettings: { ThrottlingRateLimit: 3.2, ThrottlingBurstLimit: 20 }
+      # The web app's files are big, and data past 100 GB a month costs money. A crowd
+      # of 200 can open it at once; after that, one more every 3 seconds (about $3 a month at worst).
+      RouteSettings:
+        "GET /": { ThrottlingRateLimit: 0.3, ThrottlingBurstLimit: 200 }
+        "GET /web/{file}": { ThrottlingRateLimit: 0.15, ThrottlingBurstLimit: 200 }
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: build/light
+      Handler: raat.api.handler
+      Environment:
+        Variables:
+          INVITE_SHA256: !Ref InviteSha256
+          STATE_MACHINE_ARN: !Ref Dispatch
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - S3CrudPolicy: { BucketName: !Ref Audio }
+        - StepFunctionsExecutionPolicy: { StateMachineName: !GetAtt Dispatch.Name }
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: [states:SendTaskSuccess, "geo-places:ReverseGeocode"]
+              Resource: "*"
+      Events:
+        All:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api }
+
+  SiteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: build/site
+      Handler: app.handler
+      Events:
+        Page:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: GET, Path: / }
+        Files:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: GET, Path: "/web/{file}" }
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: build/light
+      Handler: raat.worker.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - S3CrudPolicy: { BucketName: !Ref Audio }
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - states:SendTaskSuccess
+                - transcribe:StartTranscriptionJob
+                - transcribe:GetTranscriptionJob
+                - transcribe:DeleteTranscriptionJob
+                - geo-routes:CalculateRouteMatrix
+              Resource: "*"
+
+  AgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: build/agent
+      Handler: raat.agent.handler
+      MemorySize: 1024
+      Timeout: 40
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource:
+                - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/${ModelProfile}${ModelId}"
+                - !Sub "arn:aws:bedrock:*::foundation-model/${ModelId}"
+                - !Sub "arn:aws:bedrock:::foundation-model/${ModelId}"
+            - Effect: Allow
+              Action: geo-routes:CalculateRouteMatrix
+              Resource: "*"
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/${ApiFunction}", RetentionInDays: 7 }
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/${WorkerFunction}", RetentionInDays: 7 }
+  AgentLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/${AgentFunction}", RetentionInDays: 7 }
+
+  Dispatch:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      DefinitionUri: statemachine.asl.json
+      DefinitionSubstitutions:
+        WorkerArn: !GetAtt WorkerFunction.Arn
+        AgentArn: !GetAtt AgentFunction.Arn
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref WorkerFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref AgentFunction }
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: HasEmail
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: 25, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 40 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+Outputs:
+  ApiUrl: { Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com" }
+  TableName: { Value: !Ref Table }

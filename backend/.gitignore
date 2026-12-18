@@ -1,0 +1,6 @@
+.venv/
+build/
+.invite
+__pycache__/
+.pytest_cache/
+.alert-email

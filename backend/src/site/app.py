@@ -1,0 +1,27 @@
+"""Serves the web app. It has no permissions, so a hole here reaches no data."""
+import base64
+import pathlib
+
+FILES = {p.name: p.read_bytes() for p in (pathlib.Path(__file__).parent / "files").glob("*")}
+TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "png": "image/png",
+         "woff2": "font/woff2", "webmanifest": "application/manifest+json", "txt": "text/plain; charset=utf-8"}
+
+
+def handler(evt, _ctx=None):
+    name = (evt.get("pathParameters") or {}).get("file", "index.html")
+    if name not in FILES or name == "etag":
+        return {"statusCode": 404, "body": ""}
+    headers = {"content-type": TYPES[name.rsplit(".", 1)[-1]], "x-content-type-options": "nosniff",
+               "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+               "strict-transport-security": "max-age=31536000", "cache-control": "public, max-age=86400"}
+    if name.endswith("woff2"):
+        headers["cache-control"] = "public, max-age=31536000, immutable"
+    if name == "index.html":
+        headers |= {"cache-control": "no-cache", "etag": FILES["etag"].decode()}
+        if evt.get("headers", {}).get("if-none-match", "").removeprefix("W/") == headers["etag"]:
+            return {"statusCode": 304, "headers": headers}
+        headers["content-encoding"] = "gzip"
+    if name == "sw.js":
+        headers["service-worker-allowed"] = "/"
+    return {"statusCode": 200, "headers": headers, "isBase64Encoded": True,
+            "body": base64.b64encode(FILES[name]).decode()}

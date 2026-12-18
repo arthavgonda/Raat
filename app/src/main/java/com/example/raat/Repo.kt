@@ -1,0 +1,438 @@
+package com.example.raat
+
+import android.content.Context
+import android.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job as CoroutineJob
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.util.UUID
+
+enum class Fail { LOCATION, NETWORK, LIMIT, BUSY, MIC }
+enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION }
+
+sealed interface Draft {
+    data object None : Draft
+    /** [weave] is how loud each stretch of speech was, one number per row of the blanket on screen. */
+    data class Recording(val seconds: Float, val level: Float, val weave: List<Float>) : Draft
+    data object Sending : Draft
+    data class Failed(val why: Fail) : Draft
+}
+
+data class State(
+    val lang: Lang = Lang.HI,
+    val draft: Draft = Draft.None,
+    val report: ReportView? = null,
+    val isVolunteer: Boolean = false,
+    /** The NGO this phone joined, until its coordinator approves them. */
+    val pending: String = "",
+    /** The NGO a volunteer belongs to, to say who can see them while on duty. */
+    val memberOrg: String = "",
+    val duty: Duty = Duty(),
+    val busy: Boolean = false,
+    val notice: Notice? = null,
+    /** The last report's voice, as rows of a blanket. */
+    val weave: List<Float> = emptyList(),
+)
+
+/** Rows of the blanket that a full-length recording fills. */
+const val WEAVE_ROWS = 33
+
+/** One per process, shared by the screen and the background service. */
+class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, store: String = "raat") {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val prefs = context.getSharedPreferences(store, Context.MODE_PRIVATE)
+    private val api = Api(baseUrl) { prefs.getString("token", null) }
+    private val registering = Mutex()
+    private val recorder = Recorder(context)
+    private val notifier = Notifier(context)
+    val locator = Locator(context, scope)
+
+    val state = MutableStateFlow(
+        State(
+            lang = if (prefs.getString("lang", "HI") == "EN") Lang.EN else Lang.HI,
+            isVolunteer = prefs.getBoolean("volunteer", false),
+            pending = prefs.getString("pending", "")!!,
+            memberOrg = prefs.getString("memberOrg", "")!!,
+            report = prefs.getString("report", null)?.let { ReportView(it, "RECEIVED") },
+            weave = prefs.getString("weave", "")!!.split(",").mapNotNull { it.toFloatOrNull() },
+        ),
+    )
+    var visible = false
+
+    private class Pending(val id: String, val text: String?, val seconds: Int?)
+
+    private var pending: Pending? = null
+    private var recording: CoroutineJob? = null
+    private var watching: CoroutineJob? = null
+    private var sentFrom: Place? = null
+
+    /** Bumped by every action, so a poll that started earlier cannot undo it. */
+    private var revision = 0
+
+    fun setLang(lang: Lang) {
+        prefs.edit().putString("lang", lang.name).apply()
+        state.update { it.copy(lang = lang) }
+        notifier.createChannels(stringsFor(lang))
+    }
+
+    fun dismissNotice() = state.update { it.copy(notice = null) }
+
+    // ---------------------------------------------------------- network ---
+
+    private suspend fun <T> authed(block: suspend () -> T): T {
+        register()
+        return try {
+            block()
+        } catch (e: ApiError) {
+            if (e.status != 401) throw e
+            // The server no longer knows this phone. Start again as a new one.
+            prefs.edit().remove("token").remove("volunteer").remove("pending").apply()
+            state.update { it.copy(isVolunteer = false, pending = "", duty = Duty()) }
+            register()
+            block()
+        }
+    }
+
+    private suspend fun register() = registering.withLock {
+        if (prefs.getString("token", null) == null) {
+            prefs.edit().putString("token", api.post("/devices").getString("token")).apply()
+        }
+    }
+
+    private fun act(block: suspend () -> Unit) = scope.launch {
+        if (state.value.busy) return@launch
+        revision++
+        state.update { it.copy(busy = true, notice = null) }
+        try {
+            authed(block)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiError) {
+            val notice = when (e.code) {
+                "taken" -> Notice.TAKEN
+                "expired", "not_yours" -> Notice.EXPIRED
+                "bad_invite" -> Notice.BAD_INVITE
+                "bad_phone" -> Notice.BAD_PHONE
+                "already_volunteer" -> Notice.ALREADY_VOLUNTEER
+                else -> Notice.OFFLINE
+            }
+            state.update { it.copy(notice = notice, duty = it.duty.copy(offer = null)) }
+        } catch (e: IOException) {
+            state.update { it.copy(notice = Notice.OFFLINE) }
+        } finally {
+            revision++
+            state.update { it.copy(busy = false) }
+        }
+        watch()
+    }
+
+    // ----------------------------------------------------------- report ---
+
+    fun startRecording() {
+        if (state.value.draft is Draft.Recording) return
+        try {
+            recorder.start()
+        } catch (e: Exception) {
+            state.update { it.copy(draft = Draft.Failed(Fail.MIC)) }
+            return
+        }
+        recording = scope.launch {
+            val weave = ArrayList<Float>()
+            var loudest = .5f
+            val begun = System.currentTimeMillis()
+            while (true) {
+                val seconds = (System.currentTimeMillis() - begun) / 1000f
+                if (seconds >= Recorder.MAX_SECONDS) break
+                val level = recorder.level()
+                loudest = maxOf(loudest * .9f, level)
+                if (weave.size <= seconds * WEAVE_ROWS / Recorder.MAX_SECONDS) weave += .12f + .95f * loudest
+                state.update { it.copy(draft = Draft.Recording(seconds, level, weave.toList()), weave = weave.toList()) }
+                delay(70)
+            }
+            recording = null
+            finishRecording()
+        }
+    }
+
+    fun finishRecording() {
+        recording?.cancel()
+        recording = null
+        val seconds = recorder.stop()
+        if (seconds == null) state.update { it.copy(draft = Draft.Failed(Fail.MIC)) }
+        else submit(Pending(UUID.randomUUID().toString(), null, seconds))
+    }
+
+    fun cancelRecording() {
+        recording?.cancel()
+        recording = null
+        recorder.stop()
+        recorder.file.delete()
+        state.update { it.copy(draft = Draft.None) }
+    }
+
+    fun sendText(text: String) {
+        state.update { it.copy(weave = emptyList()) }
+        submit(Pending(UUID.randomUUID().toString(), text.trim(), null))
+    }
+
+    fun retry() = pending?.let(::submit) ?: state.update { it.copy(draft = Draft.None) }
+
+    fun discardDraft() {
+        pending = null
+        state.update { it.copy(draft = Draft.None) }
+    }
+
+    private fun submit(p: Pending) {
+        pending = p
+        state.update { it.copy(draft = Draft.Sending) }
+        scope.launch {
+            val why = send(p)
+            if (why != null) state.update { it.copy(draft = Draft.Failed(why)) }
+        }
+    }
+
+    private suspend fun send(p: Pending): Fail? {
+        locator.start()
+        val at = withTimeoutOrNull(20_000) { locator.place.filterNotNull().first() } ?: return Fail.LOCATION
+        val audio = p.seconds?.let {
+            withContext(Dispatchers.IO) { Base64.encodeToString(recorder.file.readBytes(), Base64.NO_WRAP) }
+        }
+        repeat(3) { attempt ->
+            try {
+                // Same id every time, so a lost reply can't create a second report.
+                authed {
+                    api.post(
+                        "/reports", "id" to p.id, "text" to p.text, "audio" to audio,
+                        "audioSeconds" to p.seconds, "lat" to at.lat, "lng" to at.lng,
+                        "accuracy" to at.accuracy, "place" to at.label,
+                    )
+                }
+                pending = null
+                recorder.file.delete()
+                prefs.edit().putString("report", p.id).putString("weave", state.value.weave.joinToString(",")).apply()
+                revision++
+                state.update {
+                    it.copy(draft = Draft.None, report = ReportView(p.id, "RECEIVED", place = at.label, lat = at.lat, lng = at.lng))
+                }
+                watch()
+                return null
+            } catch (e: ApiError) {
+                return when (e.code) {
+                    "daily_limit" -> Fail.LIMIT
+                    "busy" -> Fail.BUSY
+                    "bad_audio", "empty" -> Fail.MIC
+                    else -> Fail.NETWORK
+                }
+            } catch (e: IOException) {
+                delay(1_500L * (attempt + 1))
+            }
+        }
+        return Fail.NETWORK
+    }
+
+    fun sendVolunteerToo() = act {
+        val id = state.value.report?.id ?: return@act
+        setReport(parseReport(api.post("/reports/$id/volunteer")))
+    }
+
+    fun clearReport() {
+        revision++
+        prefs.edit().remove("report").apply()
+        state.update { it.copy(report = null) }
+    }
+
+    private fun setReport(new: ReportView) {
+        val old = state.value.report
+        state.update { it.copy(report = new) }
+        if (!visible && old != null && old.status != new.status) notifier.report(new, stringsFor(state.value.lang))
+    }
+
+    // ------------------------------------------------------- volunteering ---
+
+    fun join(name: String, code: String, blankets: Int, phone: String = "") = act {
+        val r = api.post("/volunteers", "name" to name.trim(), "inviteCode" to code.trim(), "blankets" to blankets, "phone" to phone.trim())
+        val duty = Duty(name = name.trim(), blankets = blankets)
+        if (r.optString("status") == "pending") {
+            val org = r.optString("org")
+            prefs.edit().putString("pending", org).apply()
+            state.update { it.copy(pending = org, duty = duty) }
+            watch()
+        } else {
+            prefs.edit().putBoolean("volunteer", true).remove("pending").apply()
+            state.update { it.copy(isVolunteer = true, pending = "", duty = duty) }
+        }
+    }
+
+    /** Joined one NGO and would rather use another code. */
+    fun otherCode() = state.update { it.copy(pending = "") }
+
+    /** Approval and removal happen on the coordinator's phone; this is how this one finds out. */
+    private suspend fun whoAmI() {
+        val me = authed { api.get("/me") }
+        val volunteer = me.optString("role") == "volunteer"
+        val pending = if (me.optString("role") == "pending") me.optString("org") else ""
+        val org = if (volunteer) me.optString("org") else ""
+        prefs.edit().putBoolean("volunteer", volunteer).putString("pending", pending).putString("memberOrg", org).apply()
+        val removed = state.value.isVolunteer && !volunteer
+        state.update {
+            it.copy(isVolunteer = volunteer, pending = pending, memberOrg = org,
+                duty = if (removed) Duty() else it.duty, notice = if (removed) Notice.REMOVED else it.notice)
+        }
+    }
+
+    fun setDuty(on: Boolean, blankets: Int) = act {
+        if (!on) {
+            api.post("/duty", "onDuty" to false)
+            state.update { it.copy(duty = it.duty.copy(onDuty = false, offer = null)) }
+            locator.stop()
+            return@act
+        }
+        locator.start()
+        val at = withTimeoutOrNull(15_000) { locator.place.filterNotNull().first() }
+        if (at == null) {
+            state.update { it.copy(notice = Notice.NEED_LOCATION) }
+            return@act
+        }
+        api.post("/duty", "onDuty" to true, "lat" to at.lat, "lng" to at.lng, "blankets" to blankets)
+        sentFrom = at
+        state.update { it.copy(duty = it.duty.copy(onDuty = true, blankets = blankets)) }
+    }
+
+    fun setBlankets(n: Int) = state.update { it.copy(duty = it.duty.copy(blankets = n.coerceIn(0, 50))) }
+
+    fun accept() = act {
+        val id = state.value.duty.offer?.id ?: return@act
+        setJob(api.post("/jobs/$id/accept").getJSONObject("job").let(::parseJob))
+    }
+
+    fun decline() = act {
+        val id = state.value.duty.offer?.id ?: return@act
+        api.post("/jobs/$id/decline")
+        setDutyState(state.value.duty.copy(offer = null))
+    }
+
+    fun arrived() = jobAction("arrived")
+    fun shelterFull() = jobAction("shelter-full")
+
+    private fun jobAction(name: String) = act {
+        val id = state.value.duty.job?.id ?: return@act
+        setJob(api.post("/jobs/$id/$name").getJSONObject("job").let(::parseJob))
+    }
+
+    fun resolve(outcome: String, bedsLeft: Int?) = act {
+        val duty = state.value.duty
+        val id = duty.job?.id ?: return@act
+        api.post("/jobs/$id/resolve", "outcome" to outcome, "bedsLeft" to bedsLeft)
+        val used = if (outcome == "BLANKET" || outcome == "SHELTER") 1 else 0
+        setDutyState(duty.copy(job = null, blankets = (duty.blankets - used).coerceAtLeast(0)))
+    }
+
+    fun release() = act {
+        val id = state.value.duty.job?.id ?: return@act
+        api.post("/jobs/$id/release")
+        setDutyState(state.value.duty.copy(job = null))
+    }
+
+    private fun setJob(job: Job) = setDutyState(state.value.duty.copy(offer = null, job = job))
+
+    private fun setDutyState(new: Duty) {
+        val old = state.value.duty.offer
+        state.update { it.copy(duty = new) }
+        when {
+            new.offer == null -> notifier.cancelOffer()
+            new.offer.id != old?.id -> notifier.offer(new.offer, state.value.lang)
+        }
+    }
+
+    // ---------------------------------------------------------- watching ---
+
+    val needsWatching: Boolean
+        get() = state.value.let {
+            it.report?.finished == false || (it.isVolunteer && (it.duty.onDuty || it.duty.job != null)) || it.pending.isNotEmpty()
+        }
+
+    /** Polls while there is something to wait for, and keeps the process alive meanwhile. */
+    fun watch() {
+        if (!needsWatching) return
+        WatchService.start(context, onDuty = state.value.duty.onDuty && locator.allowed())
+        if (watching?.isActive == true) return
+        watching = scope.launch {
+            while (needsWatching) {
+                val wait = poll()
+                delay(wait * 1000L)
+            }
+        }
+    }
+
+    /** On opening the app: pick up whatever was going on before. */
+    fun resume() {
+        scope.launch {
+            if (state.value.isVolunteer || state.value.pending.isNotEmpty()) runCatching { whoAmI() }
+            if (state.value.report != null || state.value.isVolunteer) poll()
+            watch()
+        }
+    }
+
+    private suspend fun poll(): Int {
+        val at = revision
+        val waits = mutableListOf<Int>()
+        try {
+            state.value.report?.takeIf { !it.settled }?.let { r ->
+                try {
+                    val v = parseReport(authed { api.get("/reports/${r.id}") })
+                    if (at == revision) setReport(v)
+                    waits += v.pollAfter
+                } catch (e: ApiError) {
+                    if (e.status == 404 && at == revision) clearReport()
+                }
+            }
+            if (state.value.pending.isNotEmpty()) {
+                whoAmI()
+                waits += if (state.value.isVolunteer) 1 else 20
+            }
+            if (state.value.isVolunteer) {
+                movedFarEnough()?.let {
+                    authed { api.post("/duty", "onDuty" to true, "lat" to it.lat, "lng" to it.lng) }
+                    sentFrom = it
+                }
+                val d = parseDuty(authed { api.get("/duty") }, System.currentTimeMillis())
+                // While off duty the stepper on screen is ahead of the server.
+                if (at == revision) setDutyState(
+                    if (d.onDuty || d.job != null) d else d.copy(blankets = state.value.duty.blankets),
+                )
+                if (d.notice == "taken") state.update { it.copy(notice = Notice.TAKEN) }
+                waits += d.pollAfter
+            }
+            if (state.value.notice == Notice.OFFLINE) dismissNotice()
+        } catch (e: IOException) {
+            state.update { it.copy(notice = Notice.OFFLINE) }
+            return 8
+        } catch (e: ApiError) {
+            if (e.code == "not_a_volunteer") runCatching { whoAmI() }  // the NGO removed them
+            return 15
+        }
+        return waits.filter { it > 0 }.minOrNull() ?: 10
+    }
+
+    private fun movedFarEnough(): Place? {
+        if (!state.value.duty.onDuty) return null
+        val now = locator.place.value ?: return null
+        val last = sentFrom ?: return now
+        val out = FloatArray(1)
+        android.location.Location.distanceBetween(last.lat, last.lng, now.lat, now.lng, out)
+        return now.takeIf { out[0] > 300 }
+    }
+}

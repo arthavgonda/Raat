@@ -1,0 +1,167 @@
+package com.example.raat
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.example.raat.ui.Actions
+import com.example.raat.ui.LocalCalm
+import com.example.raat.ui.RaatScreen
+import com.example.raat.ui.phoneIsCalm
+import com.example.raat.ui.theme.RaatTheme
+
+class MainActivity : ComponentActivity(), Actions {
+    private val repo by lazy { (application as RaatApp).repo }
+    private var locationOn by mutableStateOf(false)
+    private var micDenied by mutableStateOf(false)
+    private var playing by mutableStateOf(false)
+    private var player: MediaPlayer? = null
+
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { locate() }
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        micDenied = !it
+        if (it) repo.startRecording()
+    }
+    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        setContent {
+            val state by repo.state.collectAsState()
+            val place by repo.locator.place.collectAsState()
+            var volunteering by rememberSaveable { mutableStateOf(state.isVolunteer) }
+            RaatTheme {
+                CompositionLocalProvider(LocalCalm provides phoneIsCalm()) {
+                    RaatScreen(state, place, locationOn, micDenied, playing, volunteering, { volunteering = it }, this)
+                }
+            }
+        }
+        if (savedInstanceState == null && !repo.locator.allowed()) askForLocation()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        repo.visible = true
+        locate()
+        repo.resume()
+    }
+
+    override fun onStop() {
+        repo.visible = false
+        // Pocketing the phone mid-sentence sends what was said instead of losing it.
+        if (repo.state.value.draft is Draft.Recording) repo.finishRecording()
+        if (!repo.needsWatching && repo.state.value.draft != Draft.Sending) repo.locator.stop()
+        stopPlaying()
+        super.onStop()
+    }
+
+    private fun locate() {
+        locationOn = repo.locator.allowed() && repo.locator.enabled()
+        if (locationOn) repo.locator.start()
+    }
+
+    private fun askForLocation() = askLocation.launch(
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+    )
+
+    private fun askToNotify() {
+        if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun open(intent: Intent) {
+        runCatching { startActivity(intent) }
+    }
+
+    override fun setLang(lang: Lang) = repo.setLang(lang)
+    override fun dismissNotice() = repo.dismissNotice()
+
+    override fun speak() {
+        val ok = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (ok) repo.startRecording() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    override fun finishSpeaking() {
+        repo.finishRecording()
+        askToNotify()
+    }
+
+    override fun cancelSpeaking() = repo.cancelRecording()
+
+    override fun sendText(text: String) {
+        repo.sendText(text)
+        askToNotify()
+    }
+
+    override fun retry() = repo.retry()
+    override fun discard() = repo.discardDraft()
+
+    override fun turnOnLocation() = when {
+        repo.locator.allowed() -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        // After two refusals Android stops showing the dialog; only settings can undo that.
+        shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) -> askForLocation()
+        else -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    /** Opens the dialler with the number filled in; the person presses call. */
+    override fun call112() = open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))
+    override fun dial(phone: String) = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+    override fun volunteerToo() { repo.sendVolunteerToo() }
+    override fun newReport() = repo.clearReport()
+
+    override fun join(name: String, code: String, blankets: Int, phone: String) { repo.join(name, code, blankets, phone) }
+    override fun otherCode() = repo.otherCode()
+    override fun setBlankets(n: Int) = repo.setBlankets(n)
+    override fun setDuty(on: Boolean) {
+        if (on) {
+            if (!repo.locator.allowed()) return turnOnLocation()
+            askToNotify()
+        }
+        repo.setDuty(on, repo.state.value.duty.blankets)
+    }
+
+    override fun accept() { repo.accept() }
+    override fun decline() { repo.decline() }
+    override fun arrived() { repo.arrived() }
+    override fun shelterFull() { repo.shelterFull() }
+    override fun resolve(outcome: String, bedsLeft: Int?) { repo.resolve(outcome, bedsLeft) }
+    override fun release() { repo.release() }
+
+    /** Hands over to the phone's own maps app: free, and volunteers already know it. */
+    override fun navigate(lat: Double, lng: Double) = open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$lat,$lng")))
+
+    override fun play(url: String) {
+        if (player != null) return stopPlaying()
+        playing = true
+        player = MediaPlayer().apply {
+            setOnPreparedListener { it.start() }
+            setOnCompletionListener { stopPlaying() }
+            setOnErrorListener { _, _, _ -> stopPlaying(); true }
+            runCatching { setDataSource(url); prepareAsync() }.onFailure { stopPlaying() }
+        }
+    }
+
+    private fun stopPlaying() {
+        player?.release()
+        player = null
+        playing = false
+    }
+}

@@ -1,0 +1,262 @@
+package com.example.raat
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import java.util.Locale
+
+/**
+ * Both languages live in code, not res/values-hi, because the switch is a button on the first
+ * screen and must also reach notifications. A missing translation fails to compile.
+ */
+class Strings(
+    val tabReport: String, val tabVolunteer: String, val dutySeen: (String) -> String,
+    val askTitle: String, val askBody: String, val tapToSpeak: String, val typeInstead: String,
+    val typeHint: String, val send: String, val cancel: String, val sendNow: String,
+    val listening: String, val sayThis: List<String>,
+    val locating: String, val locationOff: String, val turnOn: String, val accurateTo: (Int) -> String,
+    val notWaking: String, val call112: String,
+    val sending: String, val sendingBody: String,
+    val failLocation: String, val failNetwork: String, val failLimit: String, val failBusy: String,
+    val failMic: String, val retry: String, val micNeeded: String,
+    val stReceived: String, val stReceivedBody: String, val stLooking: String, val stLookingBody: String,
+    val stOffered: String, val stOfferedBody: String,
+    val stClaimed: (String) -> String, val stClaimedBody: (Int) -> String, val stClaimedSoon: String,
+    val stArrived: String, val stArrivedBody: (String) -> String,
+    val stResolved: String, val outcome: (String) -> String,
+    val stUnfilled: String, val stUnfilledBody: String,
+    val mergedNote: String, val youSaid: String, val newReport: String, val keepWatching: String,
+    val step: (Step) -> String?,
+    val emTitle: String, val emBody: String, val emTell: String, val emSteps: List<String>,
+    val emVolunteer: String,
+    val joinTitle: String, val joinBody: String, val yourName: String, val inviteCode: String,
+    val inviteHelp: String, val blanketsYouHave: String, val join: String, val badInvite: String,
+    val yourPhone: String, val phoneHelp: String, val badPhone: String, val alreadyVolunteer: String, val removed: String,
+    val pendingTitle: (String) -> String, val pendingBody: String, val pendingLeave: String, val otherCode: String,
+    val offDuty: String, val offDutyBody: String, val goOnDuty: String, val onDuty: String,
+    val onDutyBody: String, val endDuty: String, val noBlankets: String, val needLocation: String,
+    val blankets: (Int) -> String,
+    val offerTitle: String, val urgency: (String) -> String, val away: (Int?, Int) -> String,
+    val people: (Int) -> String, val tags: Map<String, String>, val unsaidPeople: String, val unsaidAwake: String,
+    val askedTogether: (Int) -> String, val accept: String, val decline: String, val seconds: String, val minutes: String,
+    val taken: String, val expired: String,
+    val jobTitle: String, val playRecording: String, val stopRecording: String, val navigate: String,
+    val arrived: String, val maybeDuplicate: String, val alsoReported: (Int) -> String,
+    val shelterHeld: String, val noShelter: String, val shelterFull: String, val bedsAge: (Int) -> String,
+    val cantMakeIt: String, val howDidItGo: String, val outBlanket: String, val outShelter: String,
+    val outRefused: String, val outNotFound: String, val bedsLeft: String, val done: String, val skip: String,
+    val offline: String, val ntWatching: String, val ntOnDuty: String,
+    val chOffers: String, val chUpdates: String, val chWatching: String,
+)
+
+private fun far(m: Int, metres: String, km: String) =
+    if (m < 950) "${(m + 25) / 50 * 50} $metres" else "%.1f $km".format(Locale.ENGLISH, m / 1000.0)
+
+val English = Strings(
+    tabReport = "Report someone", tabVolunteer = "Volunteer", dutySeen = { "While you're on duty, $it can see where you are." },
+    askTitle = "Someone out\nin the cold?",
+    askBody = "Say what you see. Raat finds a volunteer with a blanket and tells you when they arrive.",
+    tapToSpeak = "Tap and speak", typeInstead = "Type instead",
+    typeHint = "Where are they, and how do they look?",
+    send = "Send", cancel = "Cancel", sendNow = "Stop and send",
+    listening = "Listening", sayThis = listOf("Where exactly are they?", "How many people?", "Are they awake? Shivering?"),
+    locating = "Finding your location", locationOff = "Location is off", turnOn = "Turn on",
+    accurateTo = { "accurate to $it m" },
+    notWaking = "Not waking up, or not breathing?", call112 = "Call 112",
+    sending = "Sending", sendingBody = "Keep the app open for a moment.",
+    failLocation = "We need your location to send someone. Turn it on, then try again.",
+    failNetwork = "Not sent yet. Your report is saved. Check your signal and try again.",
+    failLimit = "You've reached today's limit for reports. If someone is in danger, call 112.",
+    failBusy = "Raat can't take more reports right now. Please call 112.",
+    failMic = "The microphone didn't record. Try again, or type instead.",
+    retry = "Try again", micNeeded = "Allow the microphone to speak, or type instead.",
+    stReceived = "Got it", stReceivedBody = "Reading your report.",
+    stLooking = "Finding a volunteer", stLookingBody = "If nobody is free nearby, we look further out.",
+    stOffered = "Asking volunteers nearby", stOfferedBody = "The first to say yes goes. If nobody answers in a minute, we ask more.",
+    stClaimed = { "$it is coming" }, stClaimedBody = { "About $it min away, with a blanket." },
+    stClaimedSoon = "Should be there any moment.",
+    stArrived = "Help has arrived", stArrivedBody = { "$it is with them now." },
+    stResolved = "Thank you for stopping",
+    outcome = { o ->
+        when (o) {
+            "BLANKET" -> "They have a blanket now."
+            "SHELTER" -> "They are in a shelter now."
+            "REFUSED" -> "The volunteer met them. They chose to stay where they are."
+            else -> "The volunteer searched but couldn't find them. If you still see them, report again."
+        }
+    },
+    stUnfilled = "No volunteer is free",
+    stUnfilledBody = "We asked everyone nearby and nobody could come. If they are in danger, call 112.",
+    mergedNote = "Someone else already reported this person, so help was already being arranged.",
+    youSaid = "What we heard", newReport = "Report someone else",
+    keepWatching = "You can leave now. We'll notify you.",
+    step = {
+        when (it.code) {
+            "RECEIVED" -> "Report received"
+            "JOINED" -> "Someone else reported them too"
+            "OFFERED" -> if (it.n > 1) "Asked ${it.n} volunteers at once" else "Asked a volunteer"
+            "NO_REPLY" -> "No answer yet, asking more"
+            "DECLINED" -> "They couldn't go, asking more"
+            "NOBODY_YET" -> "Nobody free nearby, looking further"
+            "ACCEPTED" -> "${it.name} accepted"
+            "RELEASED", "NO_SHOW" -> "They couldn't make it, asking again"
+            "ARRIVED" -> "${it.name} arrived"
+            "RESOLVED" -> "Finished"
+            "UNFILLED" -> "Nobody was available"
+            "EMERGENCY" -> "Needs an ambulance"
+            "AGAIN" -> "${it.name} asked volunteers again"
+            else -> null
+        }
+    },
+    emTitle = "Call 112 now", emBody = "This sounds like a medical emergency. An ambulance comes first.",
+    emTell = "Tell them where you are",
+    emSteps = listOf("Stay with them if it is safe.", "Cover them with anything dry.",
+        "No food or drink unless they are fully awake."),
+    emVolunteer = "Send a volunteer as well",
+    joinTitle = "Volunteer tonight", joinBody = "Carry a blanket. We ask you only when someone nearby needs one.",
+    yourName = "Your first name", inviteCode = "Invite code", inviteHelp = "From the NGO you volunteer with",
+    yourPhone = "Your phone number", phoneHelp = "Only your NGO sees it, to check it's you",
+    badPhone = "Your NGO needs your phone number to check it's you.", alreadyVolunteer = "You already volunteer with another group.",
+    removed = "Your NGO has removed you as a volunteer.", pendingTitle = { "Waiting for $it" },
+    pendingBody = "They'll check it's you, usually with a call. This screen changes as soon as they say yes.",
+    pendingLeave = "You can close the app and come back later.", otherCode = "Use a different code",
+    blanketsYouHave = "Blankets with you", join = "Join", badInvite = "That code isn't right. Check it with your group.",
+    offDuty = "You're off duty", offDutyBody = "Go on duty when you have a blanket and can travel.",
+    goOnDuty = "Go on duty", onDuty = "You're on duty",
+    onDutyBody = "Your phone will buzz when someone nearby needs help.", endDuty = "End duty",
+    noBlankets = "Add a blanket to go on duty.", needLocation = "Turn on location to go on duty.",
+    blankets = { if (it == 1) "1 blanket" else "$it blankets" },
+    offerTitle = "Can you go?",
+    urgency = { when (it) { "critical" -> "Very urgent"; "high" -> "Urgent"; else -> "Needs help" } },
+    away = { min, m -> (if (min == null) "" else "$min min, ") + far(m, "m", "km") },
+    people = { if (it == 1) "1 person" else "$it people" },
+    tags = mapOf(
+        "awake" to "Awake", "asleep" to "Asleep", "baby" to "Baby", "child" to "Child", "elderly" to "Elderly",
+        "pregnant" to "Pregnant", "shivering" to "Shivering", "wet" to "Wet clothes", "sick" to "Sick", "injured" to "Hurt",
+        "no_blanket" to "No blanket", "barefoot" to "Barefoot", "hungry" to "Hungry",
+    ),
+    unsaidPeople = "How many? Not said", unsaidAwake = "Awake? Not said",
+    askedTogether = { "You and ${it - 1} ${if (it == 2) "other" else "others"} nearby were asked. The first to say yes goes." },
+    accept = "I'll go", decline = "Can't go", seconds = "sec", minutes = "min",
+    taken = "Another volunteer got there first. Thank you.", expired = "That request has closed.",
+    jobTitle = "On your way", playRecording = "Listen", stopRecording = "Stop",
+    navigate = "Directions", arrived = "I've arrived",
+    maybeDuplicate = "There may be another report close by. Check around.",
+    alsoReported = { "reported by $it people" },
+    shelterHeld = "A bed is held here", noShelter = "No shelter bed is free nearby",
+    shelterFull = "It's full",
+    bedsAge = { if (it < 180) "Beds checked ${if (it < 60) "$it min" else "${it / 60} h"} ago" else "Beds last checked ${it / 60} h ago. Call first." },
+    cantMakeIt = "I can't make it", howDidItGo = "How did it go?",
+    outBlanket = "Gave them a blanket", outShelter = "Took them to the shelter",
+    outRefused = "They didn't want help", outNotFound = "Couldn't find them",
+    bedsLeft = "How many beds are left there?", done = "Done", skip = "I don't know",
+    offline = "No connection. Trying again.",
+    ntWatching = "Following your report", ntOnDuty = "On duty",
+    chOffers = "Requests for help", chUpdates = "Your report", chWatching = "Running quietly",
+)
+
+val Hindi = Strings(
+    tabReport = "सूचना दें", tabVolunteer = "स्वयंसेवक", dutySeen = { "ड्यूटी के दौरान $it देख सकती है कि आप कहाँ हैं।" },
+    askTitle = "कोई ठंड में\nबाहर है?",
+    askBody = "जो दिख रहा है, बोलिए। हम कंबल लेकर किसी को भेजेंगे और पहुँचने पर आपको बताएँगे।",
+    tapToSpeak = "दबाकर बोलिए", typeInstead = "लिखकर बताएँ",
+    typeHint = "वे कहाँ हैं और कैसे दिख रहे हैं?",
+    send = "भेजें", cancel = "रद्द करें", sendNow = "रोकें और भेजें",
+    listening = "सुन रहे हैं", sayThis = listOf("वे ठीक कहाँ हैं?", "कितने लोग हैं?", "जाग रहे हैं? काँप रहे हैं?"),
+    locating = "आपकी जगह ढूँढ रहे हैं", locationOff = "लोकेशन बंद है", turnOn = "चालू करें",
+    accurateTo = { "$it मीटर तक सही" },
+    notWaking = "उठ नहीं रहे, या साँस नहीं ले रहे?", call112 = "112 पर कॉल",
+    sending = "भेज रहे हैं", sendingBody = "थोड़ी देर ऐप खुला रखें।",
+    failLocation = "किसी को भेजने के लिए आपकी जगह चाहिए। लोकेशन चालू करके फिर कोशिश करें।",
+    failNetwork = "अभी नहीं भेजा गया। आपकी सूचना सुरक्षित है। नेटवर्क देखकर फिर कोशिश करें।",
+    failLimit = "आज की सूचनाओं की सीमा पूरी हो गई। कोई ख़तरे में हो तो 112 पर कॉल करें।",
+    failBusy = "अभी और सूचनाएँ नहीं ले पा रहे। कृपया 112 पर कॉल करें।",
+    failMic = "आवाज़ रिकॉर्ड नहीं हुई। फिर कोशिश करें, या लिखकर बताएँ।",
+    retry = "फिर कोशिश करें", micNeeded = "बोलने के लिए माइक की अनुमति दें, या लिखकर बताएँ।",
+    stReceived = "सूचना मिल गई", stReceivedBody = "आपकी बात समझ रहे हैं।",
+    stLooking = "स्वयंसेवक ढूँढ रहे हैं", stLookingBody = "पास में कोई न मिला तो और दूर तक देखेंगे।",
+    stOffered = "पास के स्वयंसेवकों से पूछा है", stOfferedBody = "जो पहले हाँ कहेगा, वही जाएगा। एक मिनट में जवाब न मिला तो और लोगों से पूछेंगे।",
+    stClaimed = { "$it आ रहे हैं" }, stClaimedBody = { "क़रीब $it मिनट में, कंबल के साथ।" },
+    stClaimedSoon = "बस पहुँचने ही वाले हैं।",
+    stArrived = "मदद पहुँच गई", stArrivedBody = { "$it अभी उनके साथ हैं।" },
+    stResolved = "रुकने के लिए शुक्रिया",
+    outcome = { o ->
+        when (o) {
+            "BLANKET" -> "उन्हें कंबल मिल गया है।"
+            "SHELTER" -> "वे अब आश्रय में हैं।"
+            "REFUSED" -> "स्वयंसेवक उनसे मिले। वे वहीं रहना चाहते हैं।"
+            else -> "स्वयंसेवक ने ढूँढा, पर वे नहीं मिले। आपको दिखें तो फिर बताइए।"
+        }
+    },
+    stUnfilled = "अभी कोई स्वयंसेवक नहीं है",
+    stUnfilledBody = "आसपास सबसे पूछा, पर कोई नहीं आ सका। वे ख़तरे में हों तो 112 पर कॉल करें।",
+    mergedNote = "इनके बारे में पहले ही किसी ने बताया था, इसलिए मदद का इंतज़ाम पहले से हो रहा था।",
+    youSaid = "हमने यह सुना", newReport = "किसी और के बारे में बताएँ",
+    keepWatching = "अब आप जा सकते हैं। हम ख़बर देंगे।",
+    step = {
+        when (it.code) {
+            "RECEIVED" -> "सूचना मिली"
+            "JOINED" -> "किसी और ने भी बताया"
+            "OFFERED" -> if (it.n > 1) "${it.n} स्वयंसेवकों से एक साथ पूछा" else "स्वयंसेवक से पूछा"
+            "NO_REPLY" -> "अभी जवाब नहीं, और लोगों से पूछ रहे हैं"
+            "DECLINED" -> "वे नहीं जा सके, और लोगों से पूछ रहे हैं"
+            "NOBODY_YET" -> "पास में कोई नहीं, और दूर देख रहे हैं"
+            "ACCEPTED" -> "${it.name} तैयार हैं"
+            "RELEASED", "NO_SHOW" -> "वे नहीं पहुँच सके, फिर पूछ रहे हैं"
+            "ARRIVED" -> "${it.name} पहुँच गए"
+            "RESOLVED" -> "काम पूरा हुआ"
+            "UNFILLED" -> "कोई नहीं मिल सका"
+            "AGAIN" -> "${it.name} ने स्वयंसेवकों से फिर पूछा"
+            "EMERGENCY" -> "एम्बुलेंस की ज़रूरत है"
+            else -> null
+        }
+    },
+    emTitle = "अभी 112 पर\nकॉल करें", emBody = "यह मेडिकल इमरजेंसी लग रही है। पहले एम्बुलेंस बुलाइए।",
+    emTell = "उन्हें यह जगह बताएँ",
+    emSteps = listOf("सुरक्षित हो तो उनके पास रुकिए।", "जो भी सूखा कपड़ा हो, ओढ़ा दीजिए।",
+        "पूरी तरह होश में न हों तो कुछ खिलाएँ-पिलाएँ नहीं।"),
+    emVolunteer = "स्वयंसेवक को भी भेजें",
+    joinTitle = "आज रात मदद करें", joinBody = "एक कंबल साथ रखें। पास में किसी को ज़रूरत होगी, तभी पूछेंगे।",
+    yourName = "आपका नाम", inviteCode = "निमंत्रण कोड", inviteHelp = "जिस संस्था से जुड़े हैं, उनसे मिलेगा",
+    yourPhone = "आपका फ़ोन नंबर", phoneHelp = "सिर्फ़ आपकी संस्था देखेगी, पहचान जाँचने के लिए",
+    badPhone = "पहचान जाँचने के लिए आपकी संस्था को आपका फ़ोन नंबर चाहिए।", alreadyVolunteer = "आप पहले से किसी और संस्था के साथ जुड़े हैं।",
+    removed = "आपकी संस्था ने आपको स्वयंसेवकों से हटा दिया है।", pendingTitle = { "$it की मंज़ूरी का इंतज़ार" },
+    pendingBody = "वे आपकी पहचान जाँचेंगे, अक्सर फ़ोन करके। हाँ कहते ही यह स्क्रीन बदल जाएगी।",
+    pendingLeave = "आप ऐप बंद करके बाद में आ सकते हैं।", otherCode = "दूसरा कोड डालें",
+    blanketsYouHave = "आपके पास कंबल", join = "जुड़ें", badInvite = "कोड सही नहीं है। अपनी संस्था से पूछ लें।",
+    offDuty = "आप ड्यूटी पर नहीं हैं", offDutyBody = "जब कंबल पास हो और आप जा सकें, ड्यूटी शुरू करें।",
+    goOnDuty = "ड्यूटी शुरू करें", onDuty = "आप ड्यूटी पर हैं",
+    onDutyBody = "पास में किसी को मदद चाहिए होगी तो फ़ोन बजेगा।", endDuty = "ड्यूटी ख़त्म करें",
+    noBlankets = "ड्यूटी के लिए कम से कम एक कंबल जोड़ें।", needLocation = "ड्यूटी के लिए लोकेशन चालू करें।",
+    blankets = { "$it कंबल" },
+    offerTitle = "क्या आप जा सकते हैं?",
+    urgency = { when (it) { "critical" -> "बहुत ज़रूरी"; "high" -> "ज़रूरी"; else -> "मदद चाहिए" } },
+    away = { min, m -> (if (min == null) "" else "$min मिनट, ") + far(m, "मी", "किमी") },
+    people = { if (it == 1) "1 व्यक्ति" else "$it लोग" },
+    tags = mapOf(
+        "awake" to "जागे हुए", "asleep" to "सो रहे हैं", "baby" to "शिशु", "child" to "बच्चा", "elderly" to "बुज़ुर्ग",
+        "pregnant" to "गर्भवती", "shivering" to "काँप रहे हैं", "wet" to "गीले कपड़े", "sick" to "बीमार", "injured" to "चोट लगी है",
+        "no_blanket" to "कंबल नहीं", "barefoot" to "नंगे पैर", "hungry" to "भूखे",
+    ),
+    unsaidPeople = "कितने लोग? बताया नहीं", unsaidAwake = "जागे हैं? बताया नहीं",
+    askedTogether = { "आपके साथ पास के ${it - 1} और लोगों से पूछा गया है। जो पहले हाँ कहेगा, वही जाएगा।" },
+    accept = "हाँ, मैं तैयार हूँ", decline = "नहीं जा सकते", seconds = "सेकंड", minutes = "मिनट",
+    taken = "कोई और स्वयंसेवक पहले तैयार हो गए। शुक्रिया।", expired = "यह अनुरोध बंद हो चुका है।",
+    jobTitle = "आप रास्ते में हैं", playRecording = "सूचना सुनें", stopRecording = "रोकें",
+    navigate = "रास्ता देखें", arrived = "पहुँच गए",
+    maybeDuplicate = "पास में एक और सूचना हो सकती है। आसपास भी देख लें।",
+    alsoReported = { "$it लोगों ने बताया" },
+    shelterHeld = "यहाँ एक जगह रोक रखी है", noShelter = "पास के आश्रय में जगह नहीं है",
+    shelterFull = "भरा हुआ है",
+    bedsAge = { if (it < 180) "बिस्तर ${if (it < 60) "$it मिनट" else "${it / 60} घंटे"} पहले देखे गए" else "जानकारी ${it / 60} घंटे पुरानी है। पहले फ़ोन करें।" },
+    cantMakeIt = "नहीं पहुँच सकेंगे", howDidItGo = "क्या हुआ?",
+    outBlanket = "कंबल दे दिया", outShelter = "आश्रय पहुँचा दिया",
+    outRefused = "उन्होंने मदद नहीं ली", outNotFound = "वे नहीं मिले",
+    bedsLeft = "वहाँ कितने बिस्तर बचे हैं?", done = "हो गया", skip = "पता नहीं",
+    offline = "नेटवर्क नहीं है। फिर कोशिश कर रहे हैं।",
+    ntWatching = "आपकी सूचना पर नज़र है", ntOnDuty = "ड्यूटी पर",
+    chOffers = "मदद के अनुरोध", chUpdates = "आपकी सूचना", chWatching = "चुपचाप चल रहा है",
+)
+
+fun stringsFor(lang: Lang) = if (lang == Lang.HI) Hindi else English
+
+val LocalStrings = staticCompositionLocalOf { English }
+val LocalLang = staticCompositionLocalOf { Lang.EN }
