@@ -52,6 +52,7 @@ class Strings(
     val permNotify: String, val permNotifyWhy: String, val permAllow: String, val permOn: String,
     val howTitle: String, val howSteps: List<String>, val obFinish: String,
     val upTitle: String, val upBody: String, val upLater: String,
+    val firstTitle: String, val firstBody: String, val firstReport: String, val firstVolunteer: String,
 )
 
 private fun far(m: Int, metres: String, km: String) =
@@ -174,6 +175,9 @@ val English = Strings(
         "Saying no is fine. We ask the next person.",
         "If someone isn't waking up or isn't breathing, call 112 first."),
     obFinish = "I'm ready",
+    firstTitle = "Help someone out in the cold",
+    firstBody = "Tell Raat where they are. A volunteer nearby brings a blanket, or takes them to a shelter.",
+    firstReport = "Someone needs help now", firstVolunteer = "Volunteer with Raat",
     upTitle = "New in this version", upBody = "Raat needs this before your next request.", upLater = "Later",
     chOffers = "Requests for help", chUpdates = "Your report", chWatching = "Running quietly",
 )
@@ -295,6 +299,9 @@ val Hindi = Strings(
         "मना करना ठीक है। हम अगले व्यक्ति से पूछ लेते हैं।",
         "अगर कोई जाग नहीं रहा या साँस नहीं ले रहा, तो पहले 112 पर कॉल करें।"),
     obFinish = "मैं तैयार हूँ",
+    firstTitle = "ठंड में बाहर किसी की मदद करें",
+    firstBody = "बताइए वे कहाँ हैं। पास का कोई स्वयंसेवक कंबल लाएगा, या उन्हें आश्रय तक ले जाएगा।",
+    firstReport = "किसी को अभी मदद चाहिए", firstVolunteer = "रात के स्वयंसेवक बनें",
     upTitle = "इस नए वर्ज़न में", upBody = "अगले अनुरोध से पहले रात को यह चाहिए।", upLater = "बाद में",
     chOffers = "मदद के अनुरोध", chUpdates = "आपकी सूचना", chWatching = "चुपचाप चल रहा है",
 )

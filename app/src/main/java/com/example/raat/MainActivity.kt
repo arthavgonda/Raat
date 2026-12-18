@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity(), Actions {
                 }
             }
         }
-        if (savedInstanceState == null && !repo.locator.allowed()) askForLocation()
+        // Not over the first screen: asked once they choose to report.
+        if (savedInstanceState == null && repo.state.value.welcomed && !repo.locator.allowed()) askForLocation()
     }
 
     override fun onStart() {
@@ -127,6 +128,11 @@ class MainActivity : ComponentActivity(), Actions {
     }
 
     override fun setLang(lang: Lang) = repo.setLang(lang)
+    override fun welcomed(volunteer: Boolean) {
+        repo.welcome()
+        // Reporting needs it now; volunteers are asked on a page that says why.
+        if (!volunteer && !repo.locator.allowed()) askForLocation()
+    }
     override fun dismissNotice() = repo.dismissNotice()
 
     override fun speak() {

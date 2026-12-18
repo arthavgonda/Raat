@@ -53,6 +53,8 @@ data class State(
     val setup: Boolean = false,
     /** The server has said who this phone is since it opened, so nothing is asked twice. */
     val known: Boolean = false,
+    /** Has seen the first screen, which asks whether they are reporting someone or volunteering. */
+    val welcomed: Boolean = true,
 )
 
 /**
@@ -84,6 +86,8 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             weave = prefs.getString("weave", "")!!.split(",").mapNotNull { it.toFloatOrNull() },
             travel = prefs.getString("travel", "")!!,
             onboarded = prefs.getInt("onboarded", 0),
+            // Anyone who has used the app before is past the first screen.
+            welcomed = prefs.getBoolean("welcomed", false) || prefs.contains("token") || prefs.contains("volunteer"),
         ),
     )
     var visible = false
@@ -300,6 +304,12 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         api.post("/profile", "travel" to mode)
         prefs.edit().putString("travel", mode).apply()
         state.update { it.copy(travel = mode) }
+    }
+
+    /** Past the first screen, to report or to volunteer. */
+    fun welcome() {
+        prefs.edit().putBoolean("welcomed", true).apply()
+        state.update { it.copy(welcomed = true) }
     }
 
     /** The introduction, or the pop-up standing in for its new steps, is over. */

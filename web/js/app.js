@@ -389,6 +389,17 @@ const screens = {
    * The volunteer introduction: welcome and language, details, then only what is still missing. Joining
    * happens on the details page, so a wrong code is caught there; if the page closes after it, the pop-up asks the rest.
    */
+  /** The first time Raat opens here: what it is, the language, and which way in. Reporting is the bigger button. */
+  first() {
+    const langs = [["hi", "हिंदी"], ["en", "English"]].map(([l, label]) => Object.assign(choice(label, () => core.setLang(l)), { l }));
+    return {
+      top: [lottie("welcome", short() ? 150 : 200, { intro: "intro", loop: "loop" }), rising(t.firstTitle), body(t.firstBody, "soft"),
+        h("p", { className: "note strong" }, t.obLanguage), h("div", { className: "choices" }, langs)],
+      bottom: [main(t.firstReport, () => core.welcome("report")), quiet(t.firstVolunteer, () => core.welcome("volunteer")), emergencyBar()],
+      update() { langs.forEach(b => b.setAttribute("aria-pressed", String(S.lang === b.l))); },
+    };
+  },
+
   setup() {
     const page = setupPages()[setupAt], dots = setupDots(), next = () => { setupAt++; draw(); };
     if (page === "welcome") {
@@ -704,7 +715,7 @@ let setupAt = null, setupAfter = null, putOff = false, sheet = null;
 /** The pages of the introduction. Those after joining are only what was missing then, fixed so none vanishes mid-answer. */
 function setupPages() {
   setupAfter = core.joined() ? setupAfter ?? core.needs() : null;
-  setupAt ??= S.onboarded > 0 ? 1 : 0;
+  setupAt ??= S.onboarded > 0 || core.chose() ? 1 : 0;
   if (core.joined() && setupAt < 2) setupAt = 2;
   return ["welcome", "details", ...setupAfter ?? []];
 }
@@ -786,6 +797,8 @@ function where() {
   if (S.duty.offer) return "offer";
   if (S.draft?.kind === "recording") return "listen";
   if (S.draft?.kind === "sending") return "send";
+  // The first time Raat opens here: report, or volunteer.
+  if (!S.welcomed && !core.joined() && !S.report && !S.draft && !S.coordinator) return "first";
   // The introduction, until they have joined and been through what it still has to ask.
   if (S.tab === "volunteer" && (!core.joined() || S.setup)) return "setup";
   if (S.tab === "volunteer") return !S.member ? "pending" : S.duty.job ? (beds ? "beds" : "job") : "duty";
@@ -828,7 +841,7 @@ function scene(here) {
       return { pattern: fromId(o.id), rows: at => Math.max(0, o.expiresAt - at) / 1000 / (o.offerSeconds ?? 60) * .74 * ROWS, space: .76 };
     }
     case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
-    case "setup": case "pending": return { pattern: House, visible: .36 };
+    case "first": case "setup": case "pending": return { pattern: House, visible: .36 };
     case "ngo": return { pattern: House, visible: 0 };
     case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
     default: return { pattern: House, visible: S.typing ? .34 : 1 };
@@ -879,7 +892,7 @@ function draw() {
   hide($("notice"), !notice);
   // One switch instead of tabs: to the other side when there are two, a short menu when there are three.
   const others = core.modes().filter(m => m !== mode()), switcher = $("mode");
-  hide(switcher, ["offer", "listen", "send", "emergency"].includes(here));
+  hide(switcher, ["offer", "listen", "send", "emergency", "first"].includes(here));
   text(switcher, others.length === 1 ? t.modes[others[0]] : `${t.modeShort[mode()]} ▾`);
   switcher.setAttribute("aria-haspopup", String(others.length > 1));
   switcher.setAttribute("aria-expanded", String(!$("modes").hidden));

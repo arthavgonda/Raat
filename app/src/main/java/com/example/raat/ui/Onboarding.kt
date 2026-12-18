@@ -149,7 +149,8 @@ fun SetupScreen(
     s: State, perms: Perms, busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions, setLang: (Lang) -> Unit,
 ) {
     val joined = s.joined
-    var page by rememberSaveable { mutableIntStateOf(if (s.onboarded > 0) 1 else 0) }
+    // Someone who came from the first screen has chosen the language already.
+    var page by rememberSaveable { mutableIntStateOf(if (s.onboarded > 0 || s.welcomed) 1 else 0) }
     // Fixed when they join, so a page doesn't vanish while it is being answered.
     val after = rememberSaveable(joined) { if (joined) needs(s, perms).joinToString(",") else "" }
     val pages = listOf("WELCOME", "DETAILS") + after.split(",").filter { it.isNotEmpty() }
@@ -196,6 +197,31 @@ private fun Welcome(dots: @Composable () -> Unit, setLang: (Lang) -> Unit, start
         dots()
         Rising(s.obWelcome, MaterialTheme.typography.displaySmall)
         Text(s.obWelcomeBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(6.dp))
+        Text(s.obLanguage, color = Lichen, style = MaterialTheme.typography.labelLarge)
+        val lang = LocalLang.current
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            Choice("हिंदी", lang == Lang.HI, Modifier.weight(1f)) { setLang(Lang.HI) }
+            Choice("English", lang == Lang.EN, Modifier.weight(1f)) { setLang(Lang.EN) }
+        }
+    }
+}
+
+/**
+ * The first time the app opens: what Raat is, the language, and which way in. Reporting is the
+ * bigger button and one tap away, so someone with an emergency is not held up.
+ */
+@Composable
+fun FirstScreen(setLang: (Lang) -> Unit, report: () -> Unit, volunteer: () -> Unit, call112: () -> Unit) {
+    val s = LocalStrings.current
+    Page(bottom = {
+        MainButton(s.firstReport, report)
+        QuietButton(s.firstVolunteer, volunteer, Modifier.fillMaxWidth())
+        EmergencyBar(call112)
+    }) {
+        Lottie(R.raw.welcome, 200.dp, Modifier.align(Alignment.CenterHorizontally), intro = "intro", loop = "loop")
+        Rising(s.firstTitle, MaterialTheme.typography.displaySmall)
+        Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(6.dp))
         Text(s.obLanguage, color = Lichen, style = MaterialTheme.typography.labelLarge)
         val lang = LocalLang.current

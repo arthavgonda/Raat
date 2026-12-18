@@ -45,6 +45,7 @@ class ScreensTest {
     private val vol = State(isVolunteer = true, duty = Duty(true, 3, "Imran"))
 
     private val screens = mapOf(
+        "00-first" to (State(welcomed = false) to false),
         "01-ask" to (State() to false),
         "02-listening" to (State(draft = Draft.Recording(16f, .7f, voice.take(18)), weave = voice.take(18)) to false),
         "03-failed" to (State(draft = Draft.Failed(Fail.NETWORK)) to false),

@@ -61,9 +61,14 @@ Volunteers see where vulnerable people sleep, so nobody gets in on their own:
 - A new NGO's dashboard shows three first steps (add a shelter, share the join link, approve someone) until
   all three are done.
 
-### The volunteer introduction
+### The first screen and the volunteer introduction
 
-Tapping Volunteer the first time opens five short pages, in the app and on the web:
+The first time Raat opens (in the app, or in a browser that has not used it) it says what Raat is, asks the
+language, and offers two ways in: "Someone needs help now", the bigger button, straight to reporting, and
+"Volunteer with Raat". Reporters pay one tap, once. People who used Raat before, or open a join or coordinator
+link, skip it. Android asks for location after this choice, not over it.
+
+Volunteering the first time opens five short pages, in the app and on the web:
 
 1. Welcome, and the language.
 2. Name, phone and code. This is where they join, so a wrong code is caught straight away.
@@ -72,8 +77,6 @@ Tapping Volunteer the first time opens five short pages, in the app and on the w
 4. Location and notifications, each with its reason. Skipped if both are already allowed.
 5. How a request works: up to three asked at once, the first yes goes, saying no is fine, call 112 first if
    someone isn't breathing.
-
-Reporters see none of it: someone reporting a person in the cold should not wait.
 
 **After an update.** Volunteers who joined on an older version don't go through it again. Each time the app
 opens it checks what is missing, and a pop-up over the duty screen asks only that. Pages 3 to 5 count; a refused

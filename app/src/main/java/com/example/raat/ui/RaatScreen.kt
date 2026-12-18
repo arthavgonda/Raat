@@ -65,17 +65,20 @@ import kotlin.math.exp
 
 interface Actions : ReportActions, VolunteerActions {
     fun setLang(lang: Lang) {}
+    fun welcomed(volunteer: Boolean) {}
     fun dismissNotice() {}
     override fun call112() {}
 }
 
-private enum class At { OFFER, LISTEN, SEND, SETUP, PENDING, JOB, DUTY, FAILED, EMERGENCY, TRACK, ASK }
+private enum class At { FIRST, OFFER, LISTEN, SEND, SETUP, PENDING, JOB, DUTY, FAILED, EMERGENCY, TRACK, ASK }
 
 private fun at(s: State, volunteering: Boolean) = when {
     // Recording and an incoming request take the whole screen: nothing else matters then.
     s.duty.offer != null -> At.OFFER
     s.draft is Draft.Recording -> At.LISTEN
     s.draft is Draft.Sending -> At.SEND
+    // The first time the app opens: report, or volunteer.
+    !s.welcomed && !s.joined && s.report == null && s.draft == Draft.None -> At.FIRST
     // The introduction, until they have joined and been through what it still has to ask.
     volunteering && (!s.joined || s.setup) -> At.SETUP
     volunteering && !s.isVolunteer -> At.PENDING
@@ -107,7 +110,7 @@ private fun scene(at: At, s: State, typing: Boolean): Scene = when (at) {
         Scene(Pattern.of(o.id), { (o.expiresAt - it).coerceAtLeast(0) / 1000f / o.offerSeconds * .74f * Pattern.ROWS }, space = .76f)
     }
     At.JOB -> Scene(Pattern.of(s.duty.job!!.id), visible = .36f)
-    At.SETUP, At.PENDING -> Scene(Pattern.House, visible = .36f)
+    At.FIRST, At.SETUP, At.PENDING -> Scene(Pattern.House, visible = .36f)
     At.DUTY -> Scene(Pattern.House, dye = if (s.duty.onDuty) 1f else 0f, wind = if (s.duty.onDuty) 1f else .35f)
 }
 
@@ -147,7 +150,7 @@ fun RaatScreen(
             val clear by animateDpAsState(max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear")
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 // One switch to the other side, in place of tabs: the screen below gets the room.
-                val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY
+                val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST
                 Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, volunteering.takeIf { switching }) { setVolunteering(!volunteering) } }
                 state.notice?.let { NoticeBar(it, go::dismissNotice) }
                 AnimatedContent(
@@ -158,6 +161,7 @@ fun RaatScreen(
                         At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go) }
                         At.LISTEN -> (s.draft as? Draft.Recording)?.let { ListeningScreen(it, go) }
                         At.SEND -> SendingScreen()
+                        At.FIRST -> FirstScreen(go::setLang, { setVolunteering(false); go.welcomed(false) }, { setVolunteering(true); go.welcomed(true) }, go::call112)
                         At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go, go::setLang)
                         At.PENDING -> PendingScreen(s.pending, go)
                         At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go) }

@@ -27,6 +27,8 @@ export const S = {
   // travel: foot, cycle, bike or car. onboarded: the last version of the introduction this browser went through.
   // setup: joined just now, the rest of the introduction follows. known: the server has said who this is.
   travel: saved("travel") ?? "", onboarded: +(saved("onboarded") ?? 0), setup: false, known: false,
+  // Past the first screen. Anyone who used Raat here before, or came from a join or coordinator link, already is.
+  welcomed: saved("welcomed") === "1" || !!saved("token") || !!linkJoin || !!linkCoord,
   // Each "on", "ask" (the browser will show its prompt), "off" (blocked in its settings) or "none" (not in this browser).
   perms: { location: "ask", notify: "ask" },
   busy: false, notice: null, place: null, locating: false, blocked: false, micDenied: false, playing: false,
@@ -352,6 +354,16 @@ export async function shareLink(t) {
   await navigator.clipboard?.writeText(url).catch(() => {});
   set({ notice: "copied" });
 }
+/** From the first screen: reporting asks for location straight away; volunteers are asked on a page that says why. */
+export function welcome(tab) {
+  save("welcomed", "1");
+  set({ welcomed: true });
+  openTab(tab);
+  if (tab === "report") locate();
+}
+/** Chose a language on the first screen, so the introduction can skip its own welcome. */
+export const chose = () => saved("welcomed") === "1";
+
 export function openTab(tab) {
   save("tab", tab);
   set({ tab });
