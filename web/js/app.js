@@ -958,8 +958,9 @@ function mapState(here) {
   }
   if (here === "track") {
     const r = S.report, asking = ["RECEIVED", "DISPATCHING", "OFFERED"].includes(r.status), n = r.status === "CLAIMED" ? minutesLeft(r) : 0;
-    const label = asking ? t.mapAsking : n >= 1 ? t.mapComing(n) : ["ARRIVED", "RESOLVED"].includes(r.status) ? t.mapThere : t.mapHere;
-    return { spot: { ...point(r), label, asking } };
+    const there = ["ARRIVED", "RESOLVED"].includes(r.status);
+    const label = asking ? t.mapAsking : n >= 1 ? t.mapComing(n) : there ? t.mapThere : t.mapHere;
+    return { spot: { ...point(r), label, asking }, warm: there ? point(r) : null, dawn: there };
   }
   if (here === "duty") return S.duty.onDuty && me ? { me, reach: { ...point(S.place), km: S.duty.reachKm ?? 15 } } : null;
   if (here === "offer") {
@@ -967,9 +968,11 @@ function mapState(here) {
     return a ? { me, area: { ...a, label: t.mapArea }, showLine: !!me } : null;
   }
   if (here === "job") {
-    const j = S.duty.job, sh = j.shelter;
-    return { me, spot: { ...point(j), label: t.mapPerson }, shelter: sh && { ...point(sh), label: S.lang === "hi" ? sh.nameHi : sh.name },
-      route: j.route, showLine: !!me };
+    const j = S.duty.job, sh = j.shelter, there = j.status === "ARRIVED";
+    // The volunteer is the ball the route unrolls from.
+    return { me: me && { ...me, ball: true }, spot: { ...point(j), label: t.mapPerson },
+      shelter: sh && { ...point(sh), label: S.lang === "hi" ? sh.nameHi : sh.name }, route: j.route, showLine: !!me,
+      warm: there ? point(j) : null, dawn: there };
   }
   return null;
 }

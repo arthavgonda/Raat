@@ -42,6 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
@@ -138,25 +143,49 @@ private fun mapState(at: At, s: State, place: Place?, typing: Boolean, t: String
         At.TRACK -> s.report?.let { r ->
             val asking = r.status == "RECEIVED" || r.status == "DISPATCHING" || r.status == "OFFERED"
             val n = if (r.status == "CLAIMED") minutesLeft(r, now) else 0
+            val there = r.status == "ARRIVED" || r.status == "RESOLVED"
             val label = when {
                 asking -> t.mapAsking
                 n >= 1 -> t.mapComing(n)
-                r.status == "ARRIVED" || r.status == "RESOLVED" -> t.mapThere
+                there -> t.mapThere
                 else -> t.mapHere
             }
+            // When help is there, warmth spreads from the spot and the night turns to dawn.
             JSONObject().put("spot", pt(r.lat, r.lng, label).put("asking", asking))
+                .putOpt("warm", if (there) pt(r.lat, r.lng) else null).put("dawn", there)
         }
         At.DUTY -> if (s.duty.onDuty && place != null) JSONObject().put("me", me).put("reach", pt(place.lat, place.lng).put("km", s.duty.reachKm)) else null
         At.OFFER -> s.duty.offer?.area?.let { a ->
             JSONObject().putOpt("me", me).put("area", pt(a.lat, a.lng, t.mapArea).put("radiusM", a.radiusM)).put("showLine", me != null)
         }
         At.JOB -> s.duty.job?.let { j ->
-            JSONObject().putOpt("me", me).put("spot", pt(j.lat, j.lng, t.mapPerson))
+            val there = j.status == "ARRIVED"
+            // The volunteer is the ball the route unrolls from.
+            JSONObject().putOpt("me", me?.put("ball", true)).put("spot", pt(j.lat, j.lng, t.mapPerson))
+                .putOpt("warm", if (there) pt(j.lat, j.lng) else null).put("dawn", there)
                 .putOpt("shelter", j.shelter?.let { sh -> pt(sh.lat, sh.lng, if (s.lang == Lang.HI) sh.nameHi else sh.name) })
                 .putOpt("route", j.route.takeIf { it.size > 1 }?.let { r -> JSONArray(r.map { JSONArray(it) }) })
                 .put("showLine", me != null)
         }
         else -> null
+    }
+}
+
+/** Two rows of knitted stitches along the top of the sheet over the map: the blanket, drawn over the city. */
+private fun DrawScope.knitEdge() {
+    val w = 16.dp.toPx()
+    val h = 13.dp.toPx()
+    val rx = 2.7.dp.toPx()
+    val ry = 6.dp.toPx()
+    listOf(Rani, Haldi).forEachIndexed { row, color ->
+        val mid = 5.dp.toPx() + row * (h + 1.dp.toPx()) + h / 2
+        var x = if (row == 0) 0f else w / 2
+        while (x < size.width) {
+            for ((cx, angle) in listOf(x + w * .3f to -30f, x + w * .7f to 30f)) {
+                rotate(angle, Offset(cx, mid)) { drawOval(color, Offset(cx - rx, mid - ry), Size(rx * 2, ry * 2)) }
+            }
+            x += w
+        }
     }
 }
 
@@ -219,7 +248,8 @@ fun RaatScreen(
                 val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST
                 Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, volunteering.takeIf { switching }, setVolunteering) }
                 // Over the map's lower edge, like a sheet.
-                Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground).padding(top = 12.dp) else Modifier)) {
+                Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground)
+                    .drawBehind { knitEdge() }.padding(top = 38.dp) else Modifier)) {
                 state.notice?.let { NoticeBar(it, go::dismissNotice) }
                 AnimatedContent(
                     here to state, Modifier.weight(1f), contentKey = { it.first }, label = "screen",

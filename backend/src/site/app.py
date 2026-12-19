@@ -21,6 +21,8 @@ def handler(evt, _ctx=None):
                "strict-transport-security": "max-age=31536000", "cache-control": "public, max-age=86400"}
     if name.endswith("woff2"):
         headers["cache-control"] = "public, max-age=31536000, immutable"
+    if name == "map.html":  # names its scripts by version, so it must never be stale
+        headers["cache-control"] = "no-cache"
     if name == "index.html":
         headers |= {"cache-control": "no-cache", "etag": FILES["etag"].decode()}
         if evt.get("headers", {}).get("if-none-match", "").removeprefix("W/") == headers["etag"]:

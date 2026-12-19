@@ -99,9 +99,13 @@ def main():
     for scene in SCENES:
         (files / scene.name).write_bytes(gzip.compress(scene.read_bytes(), 9, mtime=0))
     # The map on a page of its own, for the Android app: /web/map.html, /web/mappage.js, /web/map.js.
-    (files / "map.html").write_text(replace((WEB / "map.html").read_text(), 'src="js/mappage.js"', 'src="mappage.js"'))
-    shutil.copy(WEB / "js" / "mappage.js", files)
-    (files / "map.js").write_text(replace((WEB / "js" / "map.js").read_text(), '"__MAPBOX_TOKEN__"', json.dumps(mapbox_token())))
+    # The scripts are kept a day by phones, so each is named by what is in it, and the page is always asked for afresh.
+    map_js = replace((WEB / "js" / "map.js").read_text(), '"__MAPBOX_TOKEN__"', json.dumps(mapbox_token()))
+    (files / "map.js").write_text(map_js)
+    page_js = replace((WEB / "js" / "mappage.js").read_text(), '"./map.js"', f'"./map.js?v={hashlib.sha256(map_js.encode()).hexdigest()[:10]}"')
+    (files / "mappage.js").write_text(page_js)
+    (files / "map.html").write_text(replace((WEB / "map.html").read_text(), 'src="js/mappage.js"',
+                                            f'src="mappage.js?v={hashlib.sha256(page_js.encode()).hexdigest()[:10]}"'))
     manifest = files / "manifest.webmanifest"
     manifest.write_text(replace(manifest.read_text(), '"start_url": "./"', '"start_url": "/"'))
 

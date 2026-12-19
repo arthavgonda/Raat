@@ -66,7 +66,8 @@ fun MapLayer(state: String, shown: Boolean, modifier: Modifier, failed: () -> Un
                         return true
                     }
                 }
-                loadUrl(BuildConfig.API_URL.trimEnd('/') + "/web/map.html")
+                // "v": a phone that kept an old copy of the page for a day asks for this one.
+                loadUrl(BuildConfig.API_URL.trimEnd('/') + "/web/map.html?v=2")
             }
         },
         modifier = modifier,
