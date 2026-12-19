@@ -72,7 +72,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-interface ReportActions {
+interface ReportActions : ChatActions {
     fun speak() {}
     fun finishSpeaking() {}
     fun cancelSpeaking() {}
@@ -219,7 +219,7 @@ fun FailedScreen(why: Fail, go: ReportActions) {
 fun isEmergency(r: ReportView) = r.emergency && (r.status == "EMERGENCY" || r.merged && !r.finished)
 
 @Composable
-fun TrackScreen(r: ReportView, go: ReportActions, busy: Boolean = false, badPhone: Boolean = false) {
+fun TrackScreen(r: ReportView, go: ReportActions, busy: Boolean = false, badPhone: Boolean = false, unread: Int = 0) {
     val s = LocalStrings.current
     val type = MaterialTheme.typography
     val clock = LocalNow.current
@@ -241,6 +241,7 @@ fun TrackScreen(r: ReportView, go: ReportActions, busy: Boolean = false, badPhon
         }
         if (r.merged) Text(s.mergedNote, color = Haldi, style = type.bodyMedium)
         Race(r)
+        ChatButton(r.chat, false, unread, go)
         if (!isEmergency(r)) Understood(r)
         YarnTimeline(r)
         // Asked after sending, never before: nothing stands between seeing someone and reporting them.

@@ -10,7 +10,7 @@ import secrets
 import boto3
 from botocore.config import Config
 
-from . import config, geo, orgs, routes, rules, store, worker
+from . import chat, config, geo, orgs, routes, rules, store, worker
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -358,7 +358,36 @@ def job_view(inc):
             # Only the volunteer on the job gets this view, and the numbers go when it is resolved.
             "callbackPhones": sorted(inc.get("callbackPhones") or []),
             # The streets from where the volunteer said yes, from Amazon Location. None: the map draws a straight line.
-            "route": json.loads(inc["routeJson"]) if inc.get("routeJson") else None}
+            "route": json.loads(inc["routeJson"]) if inc.get("routeJson") else None,
+            # With whoever reported the person, without numbers.
+            "chat": chat.view(inc, inc.get("claimedBy"))}
+
+
+def _chat(inc, me, who, body):
+    try:
+        chat.post(inc, me["id"], who, body.get("text"), body.get("photo"))
+    except chat.Refused as e:
+        raise Http(e.status, e.code)
+
+
+def job_chat(me, body, inc_id):
+    """The volunteer on the job writes to whoever reported the person."""
+    volunteer(me)
+    inc = store.get("INC", inc_id)
+    if not inc or inc.get("claimedBy") != me["id"]:
+        raise Http(409, "not_yours")
+    _chat(inc, me, "volunteer", body)
+    return {"job": job_view(store.get("INC", inc_id))}
+
+
+def report_chat(me, body, rep_id):
+    """Someone who reported the person writes to the volunteer on the way."""
+    rep = _my_report(me, rep_id)
+    inc = rep.get("incidentId") and store.get("INC", rep["incidentId"])
+    if not inc:
+        raise Http(409, "chat_closed")
+    _chat(inc, me, "reporter", body)
+    return view_report(me, None, rep_id)
 
 
 # ---------------------------------------------------------------- jobs ---
@@ -550,7 +579,7 @@ def view_report(me, _body, rep_id):
                    volunteerName=inc.get("volunteerName", ""), etaMin=inc.get("etaMin"),
                    claimedAt=inc.get("claimedAt"), outcome=inc.get("outcome", ""),
                    asked=len(inc.get("offered") or ()) + len(inc.get("declined") or ()),
-                   triagedBy=inc.get("triagedBy", ""), wave=wave(inc))
+                   triagedBy=inc.get("triagedBy", ""), wave=wave(inc), chat=chat.view(inc, me["id"]))
         if inc["status"] in ("RESOLVED", "UNFILLED"):
             out["pollAfter"] = 0
     return out
@@ -620,6 +649,8 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("POST", "/reports/([^/]+)/volunteer", send_volunteer),
     ("POST", "/reports/([^/]+)/phone", set_callback),
     ("POST", "/jobs/([^/]+)/accept", accept),
+    ("POST", "/jobs/([^/]+)/chat", job_chat),
+    ("POST", "/reports/([^/]+)/chat", report_chat),
     ("POST", "/jobs/([^/]+)/decline", decline),
     ("POST", "/jobs/([^/]+)/arrived", arrived),
     ("POST", "/jobs/([^/]+)/resolve", resolve),

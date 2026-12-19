@@ -21,7 +21,7 @@ import java.io.IOException
 import java.util.UUID
 
 enum class Fail { LOCATION, NETWORK, LIMIT, BUSY, MIC }
-enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION }
+enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION, CHAT_CLOSED, BAD_PHOTO }
 
 sealed interface Draft {
     data object None : Draft
@@ -55,7 +55,14 @@ data class State(
     val known: Boolean = false,
     /** Has seen the first screen, which asks whether they are reporting someone or volunteering. */
     val welcomed: Boolean = true,
+    /** The chat with the other side is on screen. */
+    val chatOpen: Boolean = false,
+    /** The newest message read in each chat, by [chatKey]. */
+    val chatSeen: Map<String, String> = emptyMap(),
 )
+
+/** Which chat: this phone's job, or its report. */
+fun chatKey(job: Boolean, id: String) = (if (job) "job:" else "report:") + id
 
 /**
  * Raise this when the introduction gains a step. Volunteers who joined on an older version are
@@ -88,6 +95,9 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             onboarded = prefs.getInt("onboarded", 0),
             // Anyone who has used the app before is past the first screen.
             welcomed = prefs.getBoolean("welcomed", false) || prefs.contains("token") || prefs.contains("volunteer"),
+            chatSeen = prefs.getString("chatSeen", "")!!.split(";").mapNotNull { e ->
+                e.split("=").takeIf { it.size == 2 }?.let { it[0] to it[1] }
+            }.toMap(),
         ),
     )
     var visible = false
@@ -109,6 +119,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
     }
 
     fun dismissNotice() = state.update { it.copy(notice = null) }
+    fun say(n: Notice) = state.update { it.copy(notice = n) }
 
     // ---------------------------------------------------------- network ---
 
@@ -147,6 +158,8 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
                 "bad_invite" -> Notice.BAD_INVITE
                 "bad_phone" -> Notice.BAD_PHONE
                 "already_volunteer" -> Notice.ALREADY_VOLUNTEER
+                "chat_closed" -> Notice.CHAT_CLOSED
+                "bad_photo" -> Notice.BAD_PHOTO
                 else -> Notice.OFFLINE
             }
             state.update { it.copy(notice = notice, duty = it.duty.copy(offer = null)) }
@@ -284,6 +297,38 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         val old = state.value.report
         state.update { it.copy(report = new) }
         if (!visible && old != null && old.status != new.status) notifier.report(new, stringsFor(state.value.lang))
+        else news(old?.chat, new.chat)?.let { notifier.chat(it, new.chat!!.volunteer, stringsFor(state.value.lang)) }
+    }
+
+    // ------------------------------------------------------------- chat ---
+
+    fun openChat(on: Boolean) = state.update { it.copy(chatOpen = on, notice = null) }
+
+    /** Remembers the newest message read in a chat, so its button counts only what is new. */
+    fun sawChat(key: String, id: String) {
+        if (state.value.chatSeen[key] == id) return
+        // A phone is in one report and one job at a time: a few are plenty to keep.
+        val kept = (state.value.chatSeen - key + (key to id)).entries.toList().takeLast(4).associate { it.key to it.value }
+        prefs.edit().putString("chatSeen", kept.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+        state.update { it.copy(chatSeen = kept) }
+    }
+
+    /** Words, or a photo as a JPEG in base64, to the other side of the job or the report. */
+    fun sendChat(job: Boolean, text: String, photo: String? = null) = act {
+        if (job) {
+            val id = state.value.duty.job?.id ?: return@act
+            setJob(api.post("/jobs/$id/chat", "text" to text, "photo" to photo).getJSONObject("job").let(::parseJob))
+        } else {
+            val id = state.value.report?.id ?: return@act
+            setReport(parseReport(api.post("/reports/$id/chat", "text" to text, "photo" to photo)))
+        }
+    }
+
+    /** A message from the other side that came while the app was closed, to tell them about. */
+    private fun news(old: Chat?, new: Chat?): ChatMessage? {
+        if (visible || old == null || new == null) return null
+        val known = old.messages.mapTo(HashSet()) { it.id }
+        return new.messages.lastOrNull { !it.mine && it.id !in known }
     }
 
     // ------------------------------------------------------- volunteering ---
@@ -402,7 +447,9 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
 
     private fun setDutyState(new: Duty) {
         val old = state.value.duty.offer
+        val oldJob = state.value.duty.job
         state.update { it.copy(duty = new) }
+        if (oldJob?.id == new.job?.id) news(oldJob?.chat, new.job?.chat)?.let { notifier.chat(it, "", stringsFor(state.value.lang)) }
         when {
             new.offer == null -> notifier.cancelOffer()
             new.offer.id != old?.id -> notifier.offer(new.offer, state.value.lang)

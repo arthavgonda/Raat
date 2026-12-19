@@ -12,7 +12,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -50,6 +55,15 @@ class MainActivity : ComponentActivity(), Actions {
         if (it && recordOnYes) repo.startRecording()
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered(Perm.NOTIFY) }
+
+    /** The photo picker needs no permission: the person chooses one photo, and only that one is shared. */
+    private var photoForJob = false
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val photo = withContext(Dispatchers.Default) { smallJpeg(this@MainActivity, uri) }
+            if (photo != null) repo.sendChat(photoForJob, "", photo) else repo.say(Notice.BAD_PHOTO)
+        }
+    }
 
     /** The page asking for [p] plays its yes or no once Android's dialog has closed. */
     private fun answered(p: Perm) {
@@ -213,8 +227,22 @@ class MainActivity : ComponentActivity(), Actions {
     override fun resolve(outcome: String, bedsLeft: Int?) { repo.resolve(outcome, bedsLeft) }
     override fun release() { repo.release() }
 
-    /** Hands over to the phone's own maps app: free, and volunteers already know it. */
-    override fun navigate(lat: Double, lng: Double) = open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$lat,$lng")))
+    /**
+     * Google Maps, from wherever they are to the spot the report was sent from, the way they travel.
+     * Opens the Maps app when it is there, and the website when it is not.
+     */
+    override fun navigate(lat: Double, lng: Double) {
+        val mode = mapOf("foot" to "walking", "cycle" to "bicycling", "bike" to "two-wheeler", "car" to "driving")[repo.state.value.travel]
+        open(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng" + (mode?.let { "&travelmode=$it" } ?: ""))))
+    }
+
+    override fun openChat(on: Boolean) = repo.openChat(on)
+    override fun sendChat(job: Boolean, text: String) { repo.sendChat(job, text) }
+    override fun sawChat(key: String, id: String) = repo.sawChat(key, id)
+    override fun pickPhoto(job: Boolean) {
+        photoForJob = job
+        runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    }
 
     override fun play(url: String) {
         if (player != null) return stopPlaying()

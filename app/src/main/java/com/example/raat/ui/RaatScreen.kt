@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import com.example.raat.ReportView
 import com.example.raat.State
 import com.example.raat.Strings
 import com.example.raat.WEAVE_ROWS
+import com.example.raat.chatKey
 import com.example.raat.minutesLeft
 import com.example.raat.stringsFor
 import com.example.raat.ui.theme.Haldi
@@ -86,13 +88,17 @@ interface Actions : ReportActions, VolunteerActions {
     override fun call112() {}
 }
 
-private enum class At { FIRST, OFFER, LISTEN, SEND, SETUP, PENDING, JOB, DUTY, FAILED, EMERGENCY, TRACK, ASK }
+private enum class At { FIRST, OFFER, LISTEN, SEND, CHAT, SETUP, PENDING, JOB, DUTY, FAILED, EMERGENCY, TRACK, ASK }
+
+/** The chat on the side this phone is looking at: its job's, or its report's. */
+private fun chatFor(s: State, volunteering: Boolean) = if (volunteering) s.duty.job?.chat else s.report?.chat
 
 private fun at(s: State, volunteering: Boolean) = when {
     // Recording and an incoming request take the whole screen: nothing else matters then.
     s.duty.offer != null -> At.OFFER
     s.draft is Draft.Recording -> At.LISTEN
     s.draft is Draft.Sending -> At.SEND
+    s.chatOpen && chatFor(s, volunteering) != null -> At.CHAT
     // The first time the app opens, until they report or join. Volunteering from it goes to the
     // introduction, whose back arrow returns to the choice.
     !s.welcomed && !s.joined && s.report == null && s.draft == Draft.None && !volunteering -> At.FIRST
@@ -128,6 +134,7 @@ private fun scene(at: At, s: State, typing: Boolean): Scene = when (at) {
     }
     At.JOB -> Scene(Pattern.of(s.duty.job!!.id), visible = .36f)
     At.FIRST, At.SETUP, At.PENDING -> Scene(Pattern.House, visible = .36f)
+    At.CHAT -> Scene(Pattern.House, visible = .2f)
     At.DUTY -> Scene(Pattern.House, dye = if (s.duty.onDuty) 1f else 0f, wind = if (s.duty.onDuty) 1f else .35f)
 }
 
@@ -225,6 +232,8 @@ fun RaatScreen(
     var firstPage by rememberSaveable(startPage) { mutableIntStateOf(startPage) }
     val popUp = !later && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
     var typing by rememberSaveable { mutableStateOf(false) }
+    // Shut when its job or report is over, or something more pressing takes the screen.
+    LaunchedEffect(state.chatOpen, here) { if (state.chatOpen && here != At.CHAT) go.openChat(false) }
     val ground by animateColorAsState(if (here == At.EMERGENCY) Siren else Pine, tween(350), label = "ground")
     // The map where the blanket would hang, on the screens where where matters. If it cannot be drawn,
     // the blanket comes back.
@@ -255,7 +264,7 @@ fun RaatScreen(
             )
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 // Both sides named, the one you are on lit. Hidden while one thing needs all the attention.
-                val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST
+                val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST && here != At.CHAT
                 Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, volunteering.takeIf { switching }, setVolunteering) }
                 // Over the map's lower edge, like a sheet.
                 Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground)
@@ -272,11 +281,15 @@ fun RaatScreen(
                         At.FIRST -> FirstRun(firstPage, { firstPage = it }, perms, go) { firstPage = FIRST_CHOICE; setVolunteering(true) }
                         At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go) { setVolunteering(false) }
                         At.PENDING -> PendingScreen(s.pending, go)
-                        At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go) }
+                        At.CHAT -> chatFor(s, volunteering)?.let { c ->
+                            val key = chatKey(volunteering, (if (volunteering) s.duty.job?.id else s.report?.id).orEmpty())
+                            ChatScreen(c, volunteering, key, s.busy, go)
+                        }
+                        At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go, it.chat?.unread(s.chatSeen[chatKey(true, it.id)]) ?: 0) }
                         At.DUTY -> DutyScreen(s.duty, s.busy, go, s.memberOrg)
                         At.FAILED -> (s.draft as? Draft.Failed)?.let { FailedScreen(it.why, go) }
                         At.EMERGENCY -> s.report?.let { EmergencyScreen(it, s.busy, go) }
-                        At.TRACK -> s.report?.let { TrackScreen(it, go, s.busy, s.notice == Notice.BAD_PHONE) }
+                        At.TRACK -> s.report?.let { TrackScreen(it, go, s.busy, s.notice == Notice.BAD_PHONE, it.chat?.unread(s.chatSeen[chatKey(false, it.id)]) ?: 0) }
                         At.ASK -> AskScreen(place, locationOn, micDenied, typing, { typing = it }, go, small = mapped)
                     }
                 }
@@ -336,6 +349,8 @@ private fun NoticeBar(n: Notice, dismiss: () -> Unit) {
         Notice.NEED_LOCATION -> s.needLocation
         Notice.ALREADY_VOLUNTEER -> s.alreadyVolunteer
         Notice.REMOVED -> s.removed
+        Notice.CHAT_CLOSED -> s.chatClosed
+        Notice.BAD_PHOTO -> s.badPhoto
         Notice.BAD_INVITE, Notice.BAD_PHONE -> return // shown beside the field instead
     }
     Text(

@@ -5,6 +5,9 @@ import { WEAVE_ROWS } from "./knit.js";
 const SELF = "raat" + (new URLSearchParams(location.search).get("phone") ?? "") + ".";
 const saved = key => localStorage.getItem(SELF + key);
 const save = (key, value) => value === null ? localStorage.removeItem(SELF + key) : localStorage.setItem(SELF + key, value);
+/** For the screens: small things to remember in this browser, such as which messages have been read. */
+export const remember = (key, value) => { try { save(key, value); } catch { /* private browsing */ } };
+export const recall = key => { try { return saved(key); } catch { return null; } };
 const wait = ms => new Promise(done => setTimeout(done, ms));
 export const MAX_SECONDS = 30;
 
@@ -37,7 +40,7 @@ export const S = {
   // Each "on", "ask" (the browser will show its prompt), "off" (blocked in its settings) or "none" (not in this browser).
   // answers: how many times each question was answered, so a page knows its own question was.
   perms: { location: "ask", notify: "ask", mic: "ask", answers: {} },
-  busy: false, notice: null, place: null, locating: false, blocked: false, micDenied: false, playing: false,
+  chatOpen: false, busy: false, notice: null, place: null, locating: false, blocked: false, micDenied: false, playing: false,
 };
 if (saved("report")) S.report = { id: saved("report"), status: "RECEIVED", timeline: [] };
 if (linkJoin) S.tab = "volunteer";
@@ -121,7 +124,7 @@ async function act(work) {
   } catch (e) {
     const notice = { taken: "taken", expired: "expired", not_yours: "expired", bad_invite: "badInvite", bad_phone: "badPhone",
       already_volunteer: "alreadyVolunteer", bad_link: "badLink", not_a_coordinator: "notCoordinator", not_found: "gone",
-      not_unfilled: "alreadyAsking", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany" }[e.code] ?? "offline";
+      not_unfilled: "alreadyAsking", chat_closed: "chatClosed", bad_photo: "badPhoto", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany" }[e.code] ?? "offline";
     set({ notice, duty: { ...S.duty, offer: null } });
   } finally {
     revision++;
@@ -452,6 +455,18 @@ export const decline = () => act(async () => {
 });
 const job = name => act(async () => duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/${name}`, {})).job }));
 export const arrived = () => job("arrived");
+
+// -------------------------------------------------------------- chat ---
+
+/** The chat with the volunteer on the job, or with whoever reported the person: whichever side this is on. */
+export const thread = () => S.tab === "volunteer" ? S.duty.job?.chat ?? null : S.tab !== "ngo" ? S.report?.chat ?? null : null;
+export const openChat = on => set({ chatOpen: on, notice: null });
+/** Text, or a photo as base64 JPEG. */
+export const sendChat = (text, photo) => act(async () => {
+  const body = photo ? { photo } : { text };
+  if (S.tab === "volunteer") duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/chat`, body)).job });
+  else set({ report: await ask("POST", `/reports/${S.report.id}/chat`, body) });
+});
 export const shelterFull = () => job("shelter-full");
 export const resolve = (outcome, bedsLeft) => act(async () => {
   await ask("POST", `/jobs/${S.duty.job.id}/resolve`, { outcome, ...(bedsLeft !== undefined && { bedsLeft }) });

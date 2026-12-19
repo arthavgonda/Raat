@@ -45,6 +45,13 @@ class ScreensTest {
         Shelter("Demo shelter B", "डेमो आश्रय B", "", 0.0, 0.0, 32, 1250), "http://x/a.m4a",
         said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")), callbackPhones = listOf("919811122333"))
     private val vol = State(isVolunteer = true, duty = Duty(true, 3, "Imran"))
+    private fun talk(volunteerSide: Boolean) = Chat(true, "Imran", listOf(
+        ChatMessage("1", !volunteerSide, "reporter", "He is under the blue sheet by the bus stop, next to the chemist.", null, t0 + 300),
+        ChatMessage("2", !volunteerSide, "reporter", "", "http://x/p.jpg", t0 + 320),
+        ChatMessage("3", volunteerSide, "volunteer", "Got it, two minutes away.", null, t0 + 400),
+    ))
+    private val coming = report.copy(status = "CLAIMED", wave = null, volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60,
+        timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"), chat = talk(false))
 
     private val screens = mapOf(
         "00-first" to (State(welcomed = false) to false),
@@ -52,14 +59,17 @@ class ScreensTest {
         "02-listening" to (State(draft = Draft.Recording(16f, .7f, voice.take(18)), weave = voice.take(18)) to false),
         "03-failed" to (State(draft = Draft.Failed(Fail.NETWORK)) to false),
         "04-asking" to (State(report = report.copy(timeline = steps("RECEIVED", "LOOKING", "OFFERED:3", "NO_REPLY", "OFFERED:2"))) to false),
-        "05-coming" to (State(report = report.copy(status = "CLAIMED", wave = null, volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60, timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"))) to false),
+        "05-coming" to (State(report = coming) to false),
+        "31-chat" to (State(report = coming, chatOpen = true) to false),
+        "32-chat-volunteer" to (vol.copy(duty = vol.duty.copy(job = job.copy(chat = talk(true))), chatOpen = true) to true),
+        "33-details-ask" to (State(onboarded = 2) to true),
         "06-resolved" to (State(report = report.copy(status = "RESOLVED", wave = null, outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
         "06-shared" to (State(report = report.copy(callbackPhone = "9811122333", timeline = steps("RECEIVED", "LOOKING", "OFFERED:3"))) to false),
         "07-emergency" to (State(report = report.copy(status = "EMERGENCY", emergency = true, timeline = steps("RECEIVED", "EMERGENCY"))) to false),
         "09-off-duty" to (State(isVolunteer = true, duty = Duty(false, 2, "Imran")) to true),
         "10-on-duty" to (vol to true),
         "11-offer" to (vol.copy(duty = vol.duty.copy(offer = offer)) to true),
-        "12-job" to (vol.copy(duty = vol.duty.copy(job = job)) to true),
+        "12-job" to (vol.copy(duty = vol.duty.copy(job = job.copy(chat = talk(true).copy(messages = talk(true).messages.take(2))))) to true),
         "13-arrived" to (vol.copy(duty = vol.duty.copy(job = job.copy(status = "ARRIVED"))) to true),
         "14-taken" to (vol.copy(notice = Notice.TAKEN) to true),
         "15-pending" to (State(pending = "Goonj Dehradun") to true),

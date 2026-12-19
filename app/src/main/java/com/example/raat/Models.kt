@@ -33,6 +33,8 @@ data class ReportView(
     val spoken: Boolean = false,
     /** The volunteers being asked right now, or null. */
     val wave: Wave? = null,
+    /** With the volunteer on the way, once one has said yes. */
+    val chat: Chat? = null,
 ) {
     val finished get() = status == "RESOLVED" || status == "UNFILLED"
     /** An NGO may ask volunteers again about someone nobody went to, so look again for a few hours. */
@@ -96,7 +98,26 @@ data class Job(
     val callbackPhones: List<String> = emptyList(),
     /** The streets from where they said yes, from Amazon Location, as [lng, lat]. Empty: a straight line. */
     val route: List<List<Double>> = emptyList(),
+    /** With whoever reported the person. */
+    val chat: Chat? = null,
 )
+
+/** One message: [who] is "volunteer" or "reporter"; [photo] a link that works for an hour. */
+data class ChatMessage(val id: String, val mine: Boolean, val who: String, val text: String, val photo: String?, val at: Long)
+
+/** The anonymous chat between the volunteer on the job and whoever reported the person. No numbers. */
+data class Chat(val open: Boolean, val volunteer: String, val messages: List<ChatMessage>) {
+    /** Messages from the other side newer than [seen]. */
+    fun unread(seen: String?) = messages.count { !it.mine && it.id > (seen ?: "") }
+}
+
+fun parseChat(o: JSONObject?) = o?.let {
+    val a = it.optJSONArray("messages")
+    Chat(it.optBoolean("open"), it.str("volunteer"), List(a?.length() ?: 0) { i ->
+        val m = a!!.getJSONObject(i)
+        ChatMessage(m.str("id"), m.optBoolean("mine"), m.str("who"), m.str("text"), m.str("photo").ifEmpty { null }, m.optLong("at"))
+    })
+}
 
 data class Duty(
     val onDuty: Boolean = false,
@@ -147,6 +168,7 @@ fun parseReport(o: JSONObject, now: Long = System.currentTimeMillis()) = ReportV
     wave = o.optJSONObject("wave")?.let {
         Wave(it.optInt("size", 1), it.optInt("waiting"), it.optInt("seconds", 60).coerceAtLeast(1), now + it.optLong("secondsLeft") * 1000)
     },
+    chat = parseChat(o.optJSONObject("chat")),
 )
 
 fun parseJob(o: JSONObject) = Job(
@@ -173,6 +195,7 @@ fun parseJob(o: JSONObject) = Job(
     route = o.optJSONArray("route")?.let { a ->
         List(a.length()) { i -> a.optJSONArray(i)?.let { p -> listOf(p.optDouble(0), p.optDouble(1)) } }.filterNotNull()
     }.orEmpty(),
+    chat = parseChat(o.optJSONObject("chat")),
 )
 
 /** A number as the server keeps it, the way people write it: 98111 22333, or +91 98111 22333. */

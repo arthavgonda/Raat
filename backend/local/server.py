@@ -81,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
             data = stack.s3().get_object(Bucket=local_stack.config.BUCKET, Key=key)["Body"].read()
         except Exception:
             return self.reply(404, "text/plain", b"")
-        self.reply(200, "audio/webm" if key.endswith("webm") else "audio/mp4", data)
+        self.reply(200, "image/jpeg" if key.endswith(".jpg") else "audio/webm" if key.endswith("webm") else "audio/mp4", data)
 
     def reply(self, status, kind, data):
         self.send_response(status)

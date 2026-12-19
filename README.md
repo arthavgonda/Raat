@@ -23,18 +23,23 @@ with it. If it sounds like a medical emergency (not waking up, not breathing, bl
 112 first. Otherwise they follow the report on a map: asking volunteers, someone on the way with an arrival time,
 helped. The map shows where help is coming, never where the volunteer is.
 After sending, they can leave their number so the volunteer can call if they can't find the person.
+Once a volunteer says yes, the two can also write to each other in an anonymous chat and send photos of the spot,
+with no number shown on either side.
 
 **A volunteer.** They go on duty with the number of blankets they carry. When someone near them needs help,
 the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers
 are asked at once, as a ride app does, and the first to tap goes. Before saying yes they see only roughly where,
 a circle a few streets wide; after, the exact spot, the streets to it, a shelter with a bed held for them, the
-reporter's recording, and Call and WhatsApp buttons if the reporter left a number. They close the job with what happened: blanket given, taken to a
+reporter's recording, the chat with whoever reported, a Google Maps button with directions for how they travel,
+and Call and WhatsApp buttons if the reporter left a number. The spot is always where the report was sent from,
+never the reporter's live location. They close the job with what happened: blanket given, taken to a
 shelter, refused help, or not found.
 
 **An NGO coordinator.** A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
 shelters and free beds, and a button to ask volunteers again when nobody went.
 
-**Anyone can volunteer.** No code is needed: they give a name and a phone number and can go on duty at once, in
+**Anyone can volunteer.** The first thing asked is "Are you part of an NGO?". With an NGO, they enter its code.
+Without one, no code is needed: they give a name and a phone number and can go on duty at once, in
 Raat's own group, and the Raat team can take anyone out from its dashboard. Before saying yes they see only a
 rough area; the exact spot comes after. An NGO's code is only for joining that NGO, whose coordinator approves
 its own people.
@@ -68,7 +73,7 @@ Everything runs serverless in us-east-1 and is defined in one AWS SAM template, 
 | **Amazon Bedrock** | Amazon Nova Micro judges urgency, spots a second report of the same person, and orders volunteers by arrival time. It is called through **Strands Agents**, AWS's open-source agent library, with three tools: open reports nearby, volunteers on duty, shelters with beds. |
 | **Amazon Transcribe** | Turns the voice report into text, detecting Hindi or English. |
 | **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Records expire after 30 days. |
-| **Amazon S3** | Holds voice recordings so the volunteer can listen. A lifecycle rule deletes them after one day. |
+| **Amazon S3** | Holds voice recordings so the volunteer can listen, and photos sent in the chat. A lifecycle rule deletes both after one day. |
 | **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), and a place name for reports from the web (reverse geocoding). |
 | **Amazon CloudWatch Logs** | Logs for every function. |
 
@@ -91,6 +96,9 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 - The dashboard never shows who made a report.
 - A reporter's number goes only to the volunteer who took the job, and is deleted when the job is closed.
 - Volunteers' numbers are seen only by their NGO, or by the Raat team for those without one.
+- The chat shows no numbers: the reporter is "Person who reported", the volunteer their first name. Photos are
+  drawn again on the phone, so where they were taken and the phone's details are left out, and the server cuts
+  anything of that kind it still finds. Messages and photos are deleted after a day.
 - Recordings are deleted after a day, everything else after 30 days.
 
 ## Design
@@ -104,6 +112,10 @@ A knitted blanket hangs behind the other screens and shows what is happening. Sp
 second, so every report has its own pattern. It grows while volunteers are asked, unravels as a volunteer's
 request runs out, and is finished with a fringe when help arrives. In an emergency it disappears and the screen
 turns red. It is real cloth, drawn in code (`app/.../ui/Cloth.kt`, `web/js/cloth.js`), and you can drag it.
+
+Buttons are patches embroidered onto that blanket: satin threads on a slant, a padded middle, a thick border of
+short stitches as on a sewn-on badge, and a running stitch inside (`embroidered()` in `app/.../ui/Motion.kt`,
+`.patch` in `web/app.css`).
 
 The first time Raat opens, it asks for location and the microphone on pages of their own, each with a short
 animation. Allowing plays one ending, refusing plays another and says what to do instead (type the place, type
@@ -150,7 +162,7 @@ prints the web address, an invite code, and coordinator links. Open `http://loca
 ## Tests
 
 ```
-cd backend && .venv/bin/python -m pytest       # 134 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 140 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 

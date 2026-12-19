@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
@@ -74,6 +76,9 @@ object Glyph {
     val Stop = icon("stop", "M6,6h12v12H6z")
     val Back = icon("back", "M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z")
     val Route = icon("route", "M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3 0.71,-0.71z")
+    val Chat = icon("chat", "M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,9h12v2H6V9zM14,14H6v-2h8v2zM18,8H6V6h12v2z")
+    val Camera = icon("camera", "M12,15.2a3.2,3.2 0,1 0,0 -6.4,3.2 3.2,0 0,0 0,6.4zM9,2L7.17,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z")
+    val Send = icon("send", "M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z")
     val Keyboard = icon("keyboard", "M20,5H4c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2V8zM11,11h2v2h-2v-2zM8,8h2v2H8V8zM8,11h2v2H8v-2zM7,13H5v-2h2v2zM7,10H5V8h2v2zM16,17H8v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2V8h2v2zM19,13h-2v-2h2v2zM19,10h-2V8h2v2z")
 }
 
@@ -117,8 +122,8 @@ private fun Patch(
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.squash(source).then(modifier).clip(shape).background(color)
-            .then(if (sewn) Modifier.stitched(onColor.copy(alpha = .55f), 20.dp) else Modifier)
+        Modifier.squash(source).then(modifier)
+            .embroidered(color, 20.dp, edge(color), if (sewn) onColor.copy(alpha = .5f) else null)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
@@ -137,6 +142,9 @@ fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = Lichen, style = MaterialTheme.typography.bodyMedium)
+
+/** The thread a patch's border is sewn in: darker than a light patch, lighter than a dark one. */
+internal fun edge(fill: Color) = if (fill.luminance() > .3f) lerp(fill, Kohl, .38f) else lerp(fill, Wool, .2f)
 
 /** A running stitch between two things, in place of putting each in a box. */
 @Composable

@@ -38,6 +38,9 @@ const ICONS = {
   car: "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
   bell: "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
   check: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
+  chat: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z",
+  camera: "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z",
+  send: "M2.01 21 23 12 2.01 3 2 10l15 2-15 2z",
   share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A3 3 0 1 0 6 15c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z",
 };
 function icon(name, size = 22) {
@@ -112,7 +115,9 @@ function sure(label, f) {
   } }, label);
   return b;
 }
-const directions = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+// Google Maps, from wherever the volunteer is to the spot the report was sent from, the way they travel.
+const MODES = { foot: "walking", cycle: "bicycling", bike: "two-wheeler", car: "driving" };
+const directions = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}${MODES[S.travel] ? "&travelmode=" + MODES[S.travel] : ""}`;
 /** Present on every reporting screen: danger never waits for the app. */
 const emergencyBar = () => h("a", { className: "emergency", href: "tel:112" }, h("span", {}, t.notWaking), h("b", {}, icon("call", 18), t.call112));
 const short = () => innerHeight < 700 && !stage.wide;
@@ -358,7 +363,7 @@ const screens = {
 
   track() {
     const said = h("div", { role: "status", className: "stack tight" }), merged = note(t.mergedNote, "warn");
-    const steps = timeline(), race = raceRow(), card = understoodCard();
+    const steps = timeline(), race = raceRow(), card = understoodCard(), talk = chatButton();
     const again = main(t.newReport, core.newReport), leave = note(t.keepWatching), danger = h("div", { className: "stack" }, rule(), emergencyBar());
     // Asked after sending, never before: nothing stands between seeing someone and reporting them.
     const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: () => open.update() });
@@ -369,7 +374,7 @@ const screens = {
     const callback = h("div", { className: "stack" }, rule(), asking, given);
     let key = null, minutes = null, amount = null, line = null;
     return {
-      top: [said, merged, race, card, steps, callback], bottom: [again, leave, danger],
+      top: [said, merged, race, talk, card, steps, callback], bottom: [again, leave, danger],
       update() {
         const r = S.report, over = core.finished(r);
         minutes = r.status === "CLAIMED" ? minutesLeft(r) : 0;
@@ -385,6 +390,7 @@ const screens = {
         hide(merged, !r.merged);
         steps.put(r);
         race.put(r);
+        talk.put(r.chat);
         card.put(r);
         hide(card, S.report.emergency && r.status === "EMERGENCY");
         hide(again, !over); hide(leave, over); hide(danger, r.status === "RESOLVED");
@@ -421,7 +427,7 @@ const screens = {
     // From an NGO's join link the code is already known, and that NGO will want to phone them.
     const linked = !!S.joinCode, org = S.joinOrg;
     // No code: Raat itself checks them, as an NGO would. Whoever approves them needs the number.
-    const ready = () => { submit.disabled = S.busy || !name.value.trim() || digits(phone.value) < 10; };
+    const ready = () => { submit.disabled = S.busy || !name.value.trim() || digits(phone.value) < 10 || (!linked && joinDraft.inNgo && !code.value.trim()); };
     const keep = () => { Object.assign(joinDraft, { name: name.value, code: code.value, phone: phone.value, count }); ready(); };
     const name = h("input", { maxLength: 40, autocomplete: "given-name", oninput: keep, value: joinDraft.name });
     const code = h("input", { maxLength: 40, autocomplete: "off", autocapitalize: "characters", spellcheck: false, className: "code", oninput: keep, value: S.joinCode || joinDraft.code });
@@ -430,14 +436,30 @@ const screens = {
     const submit = main(t.join, async () => {
       // Already joined and back here to fix something: joining again updates it, then on to the next step.
       const before = core.joined();
-      await core.join(name.value, code.value, count, phone.value);
+      await core.join(name.value, linked || joinDraft.inNgo ? code.value : "", count, phone.value);
       if (before && !S.notice) again?.();
     });
+    // Asked first, unless they came from an NGO's link: with an NGO, its code; on their own, they help at once.
+    if (S.notice === "badInvite") joinDraft.inNgo = true;
+    const yes = choice(t.inNgoYes, () => answer(true)), no = choice(t.inNgoNo, () => answer(false));
+    const codeField = field(t.inviteCode, code, help), own = note(t.onOwn);
+    const rest = h("div", { className: "stack" }, field(t.yourName, name), field(t.yourPhone, phone, phoneHelp),
+      h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step));
+    const sync = () => {
+      const known = linked || joinDraft.inNgo !== null;
+      yes.setAttribute("aria-pressed", String(joinDraft.inNgo === true));
+      no.setAttribute("aria-pressed", String(joinDraft.inNgo === false));
+      hide(codeField, linked || joinDraft.inNgo !== true);
+      hide(own, linked || joinDraft.inNgo !== false);
+      hide(rest, !known);
+      hide(submit, !known);
+      ready();
+    };
+    const answer = v => { joinDraft.inNgo = v; sync(); if (v) code.focus(); };
     return {
-      top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"), field(t.yourName, name),
-        !linked && field(t.inviteCode, code, help), field(t.yourPhone, phone, phoneHelp),
-        h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step),
-        !linked && !S.coordinator && link(t.registerNgoLink, () => core.setRegistering(true))],
+      top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"),
+        !linked && h("div", { className: "stack" }, h("h2", { className: "strong" }, t.inNgo), h("div", { className: "choices" }, yes, no), codeField, own),
+        rest, !linked && !S.coordinator && link(t.registerNgoLink, () => core.setRegistering(true))],
       bottom: [submit],
       update() {
         for (const [el, code, bad, fine] of [[help, "badInvite", t.badInvite, t.inviteHelp], [phoneHelp, "badPhone", t.badPhone, t.phoneHelp]]) {
@@ -445,7 +467,60 @@ const screens = {
           el.classList.toggle("warn", S.notice === code);
         }
         step.update(false);
-        ready();
+        sync();
+      },
+    };
+  },
+
+  /**
+   * The anonymous chat between the volunteer on the job and whoever reported the person: words and photos,
+   * never a number. Photos are made smaller here and leave as plain JPEGs, with nothing but the picture.
+   */
+  chat() {
+    const list = h("ol", { className: "chat" }), start = note(""), closed = note(t.chatClosed, "warn");
+    const input = h("textarea", { rows: 1, maxLength: 500, placeholder: t.chatHint, "aria-label": t.chatHint,
+      oninput: () => { input.style.height = "auto"; input.style.height = Math.min(120, input.scrollHeight) + "px"; send.disabled = S.busy || !input.value.trim(); },
+      onkeydown: e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send.click(); } } });
+    const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (f) core.sendChat("", await shrink(f).catch(() => null));
+    } });
+    const photo = h("button", { type: "button", className: "patch quiet round", "aria-label": t.chatPhoto, onclick: () => file.click() }, icon("camera"));
+    const send = h("button", { type: "button", className: "patch main round", "aria-label": t.chatSend, disabled: true,
+      onclick: async () => { const v = input.value.trim(); if (!v) return; input.value = ""; input.style.height = "auto"; await core.sendChat(v); } }, icon("send"));
+    const compose = h("div", { className: "compose" }, photo, input, send, file);
+    const shown = new Map();
+    const scroller = () => list.closest(".top");
+    return {
+      top: [h("button", { type: "button", className: "link small back", onclick: () => core.openChat(false) }, "\u2190 " + t.back),
+        rising(t.chatTitle, "mid"), note(t.chatNote), start, list],
+      bottom: [closed, compose],
+      update() {
+        const c = core.thread();
+        if (!c) return;
+        const volunteerSide = S.tab === "volunteer";
+        text(start, volunteerSide ? t.chatStartVolunteer : t.chatStartReporter(c.volunteer || "?"));
+        hide(start, c.messages.length > 0);
+        const near = scroller() && scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight < 80;
+        let added = false;
+        for (const m of c.messages) {
+          if (shown.has(m.id)) continue;
+          const who = m.mine ? "" : m.who === "volunteer" ? c.volunteer : t.chatReporter;
+          const li = h("li", { className: m.mine ? "mine" : "theirs" }, !m.mine && h("span", { className: "who" }, who),
+            m.photo && h("img", { src: m.photo, alt: "", loading: "lazy", onload: () => near && scroller()?.scrollTo(0, 1e9) }),
+            m.text && h("p", {}, m.text),
+            h("time", {}, new Date(m.at * 1000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })));
+          shown.set(m.id, li);
+          list.append(li);
+          added = true;
+        }
+        if (added && (near || shown.size === c.messages.length)) requestAnimationFrame(() => scroller()?.scrollTo(0, 1e9));
+        if (c.messages.length) core.remember("read." + threadKey(), c.messages.at(-1).id);
+        hide(closed, c.open);
+        hide(compose, !c.open);
+        photo.disabled = S.busy;
+        send.disabled = S.busy || !input.value.trim();
       },
     };
   },
@@ -744,7 +819,7 @@ const screens = {
   },
 
   job() {
-    const j = S.duty.job, here = j.status === "ARRIVED", sh = j.shelter;
+    const j = S.duty.job, here = j.status === "ARRIVED", sh = j.shelter, talk = chatButton();
     const listen = j.audioUrl && quiet(t.playRecording, () => core.play(j.audioUrl), "play");
     const press = [];
     const add = b => { press.push(b); return b; };
@@ -760,7 +835,7 @@ const screens = {
           h("a", { className: "patch quiet", href: "https://wa.me/" + whatsappPhone(n), target: "_blank", rel: "noopener" }, h("span", {}, t.whatsapp)))]),
         facts(j), note([j.place, j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
         j.maybeDuplicate && note(t.maybeDuplicate, "warn"),
-        h("div", { className: "pair" }, go(t.navigate, directions(j), "route"), listen), rule(),
+        talk, h("div", { className: "pair" }, go(t.navigate, directions(j), "route"), listen), rule(),
         sh ? [h("p", { className: "strong" }, S.lang === "hi" ? sh.nameHi : sh.name), note(`${t.shelterHeld}, ${t.away(sh.distanceM)}`),
           note(t.bedsAge(sh.ageMin), sh.ageMin < 180 ? "" : "warn"),
           h("div", { className: "pair" }, go(t.navigate, directions(sh), "route"), add(quiet(t.shelterFull, core.shelterFull))),
@@ -768,6 +843,7 @@ const screens = {
       bottom: here ? [emergencyBar()] : [add(main(t.arrived, core.arrived)), add(link(t.cantMakeIt, core.release)), rule(), emergencyBar()],
       update() {
         press.forEach(b => { b.disabled = S.busy; });
+        talk.put(S.duty.job?.chat);
         if (listen) { text(listen.lastElementChild, S.playing ? t.stopRecording : t.playRecording); listen.firstElementChild.replaceWith(icon(S.playing ? "stop" : "play")); }
       },
     };
@@ -905,6 +981,38 @@ function understoodCard() {
   return el;
 }
 
+/** Which chat this is, so what has been read is remembered for that one only. */
+const threadKey = () => S.tab === "volunteer" ? "job." + S.duty.job?.id : "report." + S.report?.id;
+const seenUpTo = () => core.recall("read." + threadKey()) ?? "";
+
+/** The way into the chat, with how many messages are new. Shown once someone has said they will go. */
+function chatButton() {
+  const count = h("span", { className: "unread" }), label = h("span", {});
+  const el = h("button", { type: "button", className: "patch quiet chat-open", onclick: () => core.openChat(true) }, icon("chat"), label, count);
+  el.put = c => {
+    hide(el, !c || (!c.open && !c.messages.length));
+    if (!c) return;
+    text(label, S.tab === "volunteer" ? t.chatWithReporter : t.chatWith(c.volunteer || "?"));
+    const read = seenUpTo(), fresh = c.messages.filter(m => !m.mine && m.id > read).length;
+    text(count, fresh ? String(fresh) : "");
+    hide(count, !fresh);
+  };
+  return el;
+}
+
+/** A photo made small enough to send on a weak signal, as a plain JPEG: drawing it again leaves out everything else. */
+async function shrink(file) {
+  const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(done => c.toBlob(done, "image/jpeg", .78));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 /** What has happened so far, strung on one length of yarn. The newest knot is still being tied. */
 function timeline() {
   const el = h("ol", { className: "timeline" });
@@ -933,7 +1041,7 @@ function timeline() {
 const STEPS = ["details", "travel", "permissions", "how"];
 let setupAt = null, setupJoined = false, putOff = false, sheet = null, firstAt = 0, permAt = 0, permsAsking = null;
 // What was typed on the details page.
-const joinDraft = { name: "", code: "", phone: "", count: 1 };
+const joinDraft = { name: "", code: "", phone: "", count: 1, inNgo: null };
 
 /** The steps of the introduction. On joining it opens at the first step that still needs an answer. */
 function setupPages() {
@@ -1031,6 +1139,7 @@ function where() {
   if (S.draft?.kind === "recording") return "listen";
   if (S.draft?.kind === "sending") return "send";
   if (S.registering) return "register";
+  if (S.chatOpen && core.thread()) return "chat";
   // The first time Raat opens here: report, or volunteer.
   if (!S.welcomed && !core.joined() && !S.report && !S.draft && !S.coordinator && S.tab !== "volunteer") return "first";
   // The introduction, until they have joined and been through what it still has to ask.
@@ -1076,6 +1185,7 @@ function scene(here) {
     }
     case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
     case "first": case "setup": case "pending": case "register": return { pattern: House, visible: .36 };
+    case "chat": return { pattern: House, visible: .2 };
     case "ngo": return { pattern: House, visible: 0 };
     case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
     default: return { pattern: House, visible: S.typing ? .34 : 1 };
@@ -1179,7 +1289,7 @@ function draw() {
   text($("notice"), notice);
   hide($("notice"), !notice);
   // Both sides, always named, with the one you are on lit. Hidden while one thing needs all the attention.
-  hide($("seg"), ["offer", "listen", "send", "emergency", "first", "register"].includes(here));
+  hide($("seg"), ["offer", "listen", "send", "emergency", "first", "register", "chat"].includes(here));
   core.attend(t);
   // Put off with "Later": asked again next visit if something needed is still missing.
   const due = !putOff && (here === "duty" || here === "pending") && core.popUpDue();

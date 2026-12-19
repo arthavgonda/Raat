@@ -359,12 +359,11 @@ private fun Dots(at: Int, total: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Choice(text: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, pick: () -> Unit) {
+internal fun Choice(text: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, pick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.squash(source).clip(shape).background(if (on) Rani else Fir)
-            .then(if (on) Modifier.stitched(Kohl.copy(alpha = .45f), 18.dp) else Modifier)
+        modifier.squash(source).embroidered(if (on) Rani else Fir, 18.dp, edge(if (on) Rani else Fir), if (on) Kohl.copy(alpha = .45f) else null)
             .selectable(on, interactionSource = source, indication = null, role = Role.RadioButton, onClick = pick)
             .heightIn(min = if (icon != null) 92.dp else 56.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,

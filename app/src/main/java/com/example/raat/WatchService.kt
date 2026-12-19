@@ -66,10 +66,20 @@ class Notifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build())
     }
 
+    /** A message from the other side of a job, while the app is closed. A photo is said, not shown. */
+    fun chat(m: ChatMessage, volunteer: String, s: Strings) {
+        val from = if (m.who == "volunteer") volunteer.ifBlank { s.chatVolunteer } else s.chatReporter
+        val text = m.text.ifBlank { s.chatPhotoSent }
+        manager.notify(CHAT, base("updates").setContentTitle(from).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build())
+    }
+
     companion object {
         const val WATCHING = 1
         const val OFFER = 2
         const val REPORT = 3
+        const val CHAT = 4
         private val BUZZ = longArrayOf(0, 600, 250, 600, 250, 900)
     }
 }

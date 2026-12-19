@@ -64,7 +64,7 @@ import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Wool
 import kotlinx.coroutines.delay
 
-interface VolunteerActions {
+interface VolunteerActions : ChatActions {
     fun join(name: String, code: String, blankets: Int, phone: String) {}
     fun setTravel(mode: String) {}
     fun finishSetup() {}
@@ -96,16 +96,29 @@ fun JoinScreen(
     var code by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var blankets by rememberSaveable { mutableIntStateOf(1) }
+    // Asked first: with an NGO, its code; on their own, they can help at once.
+    var inNgo by rememberSaveable { mutableStateOf(if (badInvite) true else null as Boolean?) }
     Page(bottom = {
-        MainButton(s.join, { join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && phone.count(Char::isDigit) >= 10)
+        if (inNgo != null) MainButton(
+            s.join, { join(name, if (inNgo == true) code else "", blankets, phone) },
+            enabled = !busy && name.isNotBlank() && phone.count(Char::isDigit) >= 10 && (inNgo == false || code.isNotBlank()),
+        )
     }) {
         Rising(s.joinTitle, MaterialTheme.typography.displaySmall)
         Text(s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
-        Field(s.yourName, name, KeyboardCapitalization.Words) { name = it.take(40) }
-        Field(s.inviteCode, code, KeyboardCapitalization.Characters, if (badInvite) s.badInvite else s.inviteHelp, badInvite) { code = it.take(40) }
-        PhoneField(s.yourPhone, phone, if (badPhone) s.badPhone else s.phoneHelp, badPhone) { phone = it }
-        Blankets(blankets) { blankets = it }
+        Text(s.inNgo, style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            Choice(s.inNgoYes, inNgo == true, Modifier.weight(1f)) { inNgo = true }
+            Choice(s.inNgoNo, inNgo == false, Modifier.weight(1f)) { inNgo = false }
+        }
+        if (inNgo == true) Field(s.inviteCode, code, KeyboardCapitalization.Characters, if (badInvite) s.badInvite else s.inviteHelp, badInvite) { code = it.take(40) }
+        if (inNgo == false) Note(s.onOwn)
+        if (inNgo != null) {
+            Field(s.yourName, name, KeyboardCapitalization.Words) { name = it.take(40) }
+            PhoneField(s.yourPhone, phone, if (badPhone) s.badPhone else s.phoneHelp, badPhone) { phone = it }
+            Blankets(blankets) { blankets = it }
+        }
         // NGOs register and run their dashboard on the website.
         val web = LocalUriHandler.current
         LinkButton(s.registerNgo, { runCatching { web.openUri(BuildConfig.API_URL.trimEnd('/') + "/?ngo=new") } })
@@ -249,7 +262,7 @@ private fun Tag(urgency: String) {
 }
 
 @Composable
-fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions) {
+fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unread: Int = 0) {
     val s = LocalStrings.current
     val type = MaterialTheme.typography
     val hindi = LocalLang.current == Lang.HI
@@ -272,6 +285,7 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions) {
         }
         Tag(j.urgency)
         Text(if (hindi) j.summaryHi else j.summaryEn, style = type.titleLarge)
+        ChatButton(j.chat, true, unread, go)
         // Only the volunteer on the job sees these, and only until it is over.
         for (n in j.callbackPhones) {
             Note(s.cbLeft)
