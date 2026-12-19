@@ -240,7 +240,6 @@ fun TrackScreen(r: ReportView, go: ReportActions, busy: Boolean = false, badPhon
             if (minutes < 1) Text(body, color = Lichen, style = type.bodyLarge)
         }
         if (r.merged) Text(s.mergedNote, color = Haldi, style = type.bodyMedium)
-        Race(r)
         ChatButton(r.chat, false, unread, go)
         if (!isEmergency(r)) Understood(r)
         YarnTimeline(r)

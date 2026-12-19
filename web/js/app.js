@@ -367,7 +367,7 @@ const screens = {
 
   track() {
     const said = h("div", { role: "status", className: "stack tight" }), merged = note(t.mergedNote, "warn");
-    const steps = timeline(), race = raceRow(), card = understoodCard(), talk = chatButton();
+    const steps = timeline(), card = understoodCard(), talk = chatButton();
     const again = main(t.newReport, core.newReport), leave = note(t.keepWatching), danger = h("div", { className: "stack" }, rule(), emergencyBar());
     // Asked after sending, never before: nothing stands between seeing someone and reporting them.
     const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: () => open.update() });
@@ -378,7 +378,7 @@ const screens = {
     const callback = h("div", { className: "stack" }, rule(), asking, given);
     let key = null, minutes = null, amount = null, line = null;
     return {
-      top: [said, merged, race, talk, card, steps, callback], bottom: [again, leave, danger],
+      top: [said, merged, talk, card, steps, callback], bottom: [again, leave, danger],
       update() {
         const r = S.report, over = core.finished(r);
         minutes = r.status === "CLAIMED" ? minutesLeft(r) : 0;
@@ -393,7 +393,6 @@ const screens = {
         text(line, about);
         hide(merged, !r.merged);
         steps.put(r);
-        race.put(r);
         talk.put(r.chat);
         card.put(r);
         hide(card, S.report.emergency && r.status === "EMERGENCY");
@@ -577,7 +576,7 @@ const screens = {
     return {
       top: [rising(t.ngoTitle), body(t.ngoBody, "soft"), field(t.ngoName, name), field(t.contactName, contact),
         field(t.yourPhone, phone, phoneHelp), field(t.ngoCity, city)],
-      bottom: [submit, link(t.cancel, () => core.setRegistering(false))],
+      bottom: [submit, link(t.cancel, () => core.inApp ? core.leaveApp() : core.setRegistering(false))],
       update() {
         text(phoneHelp, S.notice === "badPhone" ? t.badPhone : t.ngoPhoneHelp);
         phoneHelp.classList.toggle("warn", S.notice === "badPhone");
@@ -841,10 +840,11 @@ const screens = {
       top: [h("div", { className: "row between" }, h("div", { role: "alert" }, tag(o.urgency), rising(t.offerTitle)),
         h("div", { className: "clock" }, ball.canvas, h("p", {}, left, h("span", { className: "note" }, t.seconds)))),
       h("p", { className: "strong" }, S.lang === "hi" ? o.summaryHi : o.summaryEn),
-      facts(o), o.place && note(o.place),
-      o.askedTogether > 1 && note(t.askedTogether(o.askedTogether)),
+      facts(o, !o.bring), o.place && note(o.place),
       o.etaMin ? h("div", { className: "amount" }, eta, h("span", { className: "mid pink" }, t.minutes), h("span", { className: "mid soft" }, far)) : h("p", { className: "big pink" }, far)],
       bottom: [yes, no],
+      // Swiped left, it is ignored, like "Can't go": the request slides away and they are not asked again.
+      mounted: page => swipeAway(page, core.decline),
       update() {
         const n = Math.max(0, Math.floor((S.duty.offer.expiresAt - Date.now()) / 1000));
         const share = Math.max(0, Math.min(1, (S.duty.offer.expiresAt - Date.now()) / 1000 / (S.duty.offer.offerSeconds ?? 60)));
@@ -860,29 +860,36 @@ const screens = {
 
   job() {
     const j = S.duty.job, here = j.status === "ARRIVED", sh = j.shelter, talk = chatButton();
+    // Blankets handed out: as many as were needed, or as they found people, within what they carry.
+    if (given.id !== j.id) given = { id: j.id, n: Math.max(1, Math.min(j.bring || j.people || 1, S.duty.blankets || 1)) };
+    const giving = blankets(() => given.n, v => { given.n = Math.max(1, v); giving.update(false); });
+    const more = here && !j.bring ? moreBlanketsBox() : null;
     const listen = j.audioUrl && quiet(t.playRecording, () => core.play(j.audioUrl), "play");
     const press = [];
     const add = b => { press.push(b); return b; };
     const ends = here && [
-      add(main(t.outBlanket, () => core.resolve("BLANKET"))), sh && add(quiet(t.outShelter, () => { beds = true; draw(); })),
+      h("div", { className: "stack tight" }, h("p", { className: "strong" }, t.blanketsGiven), note(t.blanketsGivenNote), giving),
+      add(main(t.outBlanket, () => core.resolve("BLANKET", undefined, given.n))), sh && add(quiet(t.outShelter, () => { beds = true; draw(); })),
       add(quiet(t.outRefused, () => core.resolve("REFUSED"))), add(quiet(t.outNotFound, () => core.resolve("NOT_FOUND"))), rule()];
     return {
-      top: [rising(here ? t.howDidItGo : t.jobTitle), ends, h("div", {}, tag(j.urgency)),
+      top: [rising(here ? t.howDidItGo : j.bring ? t.bringTitle(j.bring) : t.jobTitle), ends, more, h("div", {}, tag(j.urgency)),
         h("p", { className: "strong" }, S.lang === "hi" ? j.summaryHi : j.summaryEn),
         // Only the volunteer on the job sees these, and only until it is over.
         (j.callbackPhones ?? []).map(n => [note(t.cbLeft), h("div", { className: "pair" },
           h("a", { className: "patch quiet", href: "tel:" + dialPhone(n) }, icon("call"), h("span", {}, shownPhone(n))),
           h("a", { className: "patch quiet", href: "https://wa.me/" + whatsappPhone(n), target: "_blank", rel: "noopener" }, h("span", {}, t.whatsapp)))]),
-        facts(j), note([j.place, j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
+        facts(j, !j.bring), note([j.place, j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
         j.maybeDuplicate && note(t.maybeDuplicate, "warn"),
         talk, h("div", { className: "pair" }, go(t.navigate, directions(j), "route"), listen), rule(),
-        sh ? [h("p", { className: "strong" }, S.lang === "hi" ? sh.nameHi : sh.name), note(`${t.shelterHeld}, ${t.away(sh.distanceM)}`),
+        j.bring ? null : sh ? [h("p", { className: "strong" }, S.lang === "hi" ? sh.nameHi : sh.name), note(`${t.shelterHeld}, ${t.away(sh.distanceM)}`),
           note(t.bedsAge(sh.ageMin), sh.ageMin < 180 ? "" : "warn"),
           h("div", { className: "pair" }, go(t.navigate, directions(sh), "route"), add(quiet(t.shelterFull, core.shelterFull))),
           sh.phone && h("a", { className: "patch quiet", href: "tel:" + sh.phone }, icon("call"), h("span", {}, sh.phone))] : note(t.noShelter)].flat(),
       bottom: here ? [emergencyBar()] : [add(main(t.arrived, core.arrived)), add(link(t.cantMakeIt, core.release)), rule(), emergencyBar()],
       update() {
         press.forEach(b => { b.disabled = S.busy; });
+        giving.update(false);
+        more?.put(S.duty.job);
         talk.put(S.duty.job?.chat);
         if (listen) { text(listen.lastElementChild, S.playing ? t.stopRecording : t.playRecording); listen.firstElementChild.replaceWith(icon(S.playing ? "stop" : "play")); }
       },
@@ -892,10 +899,41 @@ const screens = {
   beds() {
     let n = 5;
     const step = blankets(() => n, v => { n = v; step.update(false, 500); });
-    const end = count => { beds = false; core.resolve("SHELTER", count); };
+    const end = count => { beds = false; core.resolve("SHELTER", count, given.n); };
     return { top: [rising(t.bedsLeft), step], bottom: [main(t.done, () => end(n)), link(t.skip, () => end())], update: () => step.update(false, 500) };
   },
 };
+
+let given = { id: null, n: 1 };
+
+/**
+ * Short of blankets, having found more people: ask volunteers nearby to bring some. Then who is bringing
+ * them, as the person who reported sees their volunteer.
+ */
+function moreBlanketsBox() {
+  let open = false, count = 2;
+  const step = blankets(() => count, v => { count = Math.max(1, Math.min(20, v)); step.update(false, 20); });
+  const el = h("div", { className: "stack tight more-blankets" });
+  el.put = j => {
+    const m = j?.moreBlankets, live = m && m.status !== "RESOLVED" && m.status !== "UNFILLED";
+    const key = [open, m?.status, m?.volunteerName, m?.etaMin].join();
+    if (key === el.key) return step.update(false, 20);
+    el.key = key;
+    const ask = [h("p", { className: "strong" }, t.moreHowMany), step, main(t.moreSend, () => { open = false; core.moreBlankets(count); }),
+      link(t.cancel, () => { open = false; el.put(S.duty.job); })];
+    el.replaceChildren(...[
+      m && h("p", { className: "strong", role: "status" }, ({
+        CLAIMED: () => t.moreComing(m.volunteerName, m.count), ARRIVED: () => t.moreHere(m.volunteerName),
+        RESOLVED: () => t.moreDone(m.volunteerName, m.given || m.count), UNFILLED: () => t.moreNobody,
+      })[m.status]?.() ?? t.moreFinding(m.count)),
+      m?.status === "CLAIMED" && m.etaMin && note(t.mapComing(m.etaMin)),
+      !live && (open ? ask : [quiet(t.moreAsk, () => { open = true; el.put(S.duty.job); }, "plus")]),
+    ].flat().filter(Boolean));
+    step.update(false, 20);
+  };
+  el.put(S.duty.job);
+  return el;
+}
 
 /** Fades and settles into place, each a beat after the last. */
 function appear(el, turn) {
@@ -919,59 +957,11 @@ const headline = r => ({
   RECEIVED: () => [t.stReceived, t.stReceivedBody], DISPATCHING: () => [t.stLooking, t.stLookingBody],
   OFFERED: () => [t.stOffered, t.stOfferedBody], CLAIMED: () => [t.stClaimed(r.volunteerName), t.stClaimedSoon],
   ARRIVED: () => [t.stArrived, t.stArrivedBody(r.volunteerName)], UNFILLED: () => [t.stUnfilled, t.stUnfilledBody],
-  RESOLVED: () => [t.stResolved, t.outcome[r.outcome] ?? t.outcome.NOT_FOUND],
+  RESOLVED: () => [t.stResolved, [t.outcome[r.outcome] ?? t.outcome.NOT_FOUND, r.blanketsGiven > 1 && t.givenHere(r.blanketsGiven)].filter(Boolean).join(" ")],
 })[r.status]?.() ?? [t.stReceived, t.stReceivedBody];
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* not allowed before a tap */ } };
-const YARN = `<svg class="yarn" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="#FF86B4" stroke="#8C1D3F" stroke-width="2"/>
-<g fill="none" stroke="#8C1D3F" stroke-width="1.6" stroke-linecap="round" opacity=".7"><path d="M4 13c7 3 16 3 26-2"/><path d="M3 19c8 4 19 4 28-1"/>
-<path d="M9 29c6-7 9-16 8-26"/><path d="M17 32c4-8 5-17 2-28"/></g></svg>`;
-
-/**
- * The volunteers being asked right now, as balls of yarn racing a clock: each ring runs down with the
- * time they have; a no fades out; the one who says yes lights up. Never who they are or where.
- */
-function raceRow() {
-  const balls = h("div", { className: "balls" }), label = h("p", { className: "strong" }), secs = rolling("mid pink");
-  const clock = h("p", { className: "secs" }, secs, h("span", { className: "soft" }, t.seconds));
-  const el = h("div", { className: "race" }, balls, h("div", {}, label, clock));
-  const C = 2 * Math.PI * 26;
-  let id = null, raw = null, kept = null, timer = 0;
-  const tick = () => {
-    if (!el.isConnected || !kept || S.report?.status !== "OFFERED") { clearInterval(timer); timer = 0; return; }
-    const left = Math.max(0, Math.min(1, (kept.endsAt - Date.now()) / (kept.seconds * 1000)));
-    [...balls.children].forEach(b => {
-      if (!b.classList.contains("out")) b.querySelector(".left").style.strokeDashoffset = C * (1 - left);
-      b.classList.toggle("late", left < .25);
-    });
-    secs.put(Math.max(0, Math.round((kept.endsAt - Date.now()) / 1000)));
-  };
-  el.put = r => {
-    if (r.id !== id) { id = r.id; kept = null; raw = null; }
-    if (r.wave && r.wave !== raw) { raw = r.wave; kept = { ...r.wave, endsAt: Date.now() + r.wave.secondsLeft * 1000 }; }
-    const yes = r.status === "CLAIMED", w = r.status === "OFFERED" && r.wave ? kept : yes ? kept : null;
-    hide(el, !(r.status === "OFFERED" && w) && !yes);
-    const n = Math.max(1, Math.min(5, w?.size ?? 1));
-    while (balls.children.length !== n) {
-      if (balls.children.length > n) balls.lastChild.remove();
-      else balls.insertAdjacentHTML("beforeend", `<span class="racer"><svg class="ring" viewBox="0 0 58 58" aria-hidden="true">
-        <circle class="track" cx="29" cy="29" r="26"/><circle class="left" cx="29" cy="29" r="26" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg>${YARN}</span>`);
-    }
-    [...balls.children].forEach((b, i) => {
-      const winner = yes && i === 0, out = yes ? !winner : i >= (w?.waiting ?? 0);
-      if (winner && !b.classList.contains("winner")) buzz(30);
-      b.classList.toggle("winner", winner);
-      b.classList.toggle("out", out);
-      if (winner) b.querySelector(".left").style.strokeDashoffset = 0;
-      else if (out) b.querySelector(".left").style.strokeDashoffset = C;
-    });
-    text(label, yes ? t.saidYes(r.volunteerName || "?") : w ? t.deciding(w.waiting, w.size - w.waiting) : "");
-    hide(clock, yes);
-    if (!yes && w && !timer) { tick(); timer = setInterval(tick, 100); }
-  };
-  return el;
-}
 
 /**
  * What Raat made of the report, read out on screen as it happens: the words it heard, typed out, then
@@ -1038,6 +1028,40 @@ function chatButton() {
     hide(count, !fresh);
   };
   return el;
+}
+
+/** Drags [el] sideways with a finger; let go far enough to the left and [gone] is called as it slides off. */
+function swipeAway(el, gone) {
+  let from = null, dx = 0;
+  el.style.touchAction = "pan-y";
+  el.addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    from = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    dx = 0;
+  });
+  el.addEventListener("pointermove", e => {
+    if (!from || e.pointerId !== from.id) return;
+    dx = Math.min(0, e.clientX - from.x);
+    if (Math.abs(e.clientY - from.y) > 40 && dx > -24) return void (from = null);
+    el.style.transition = "none";
+    el.style.transform = `translateX(${dx}px)`;
+    el.style.opacity = String(1 + dx / innerWidth);
+  });
+  const end = () => {
+    if (!from) return;
+    from = null;
+    el.style.transition = "transform .25s, opacity .25s";
+    if (dx < -Math.min(140, innerWidth * .3)) {
+      el.style.transform = "translateX(-110%)";
+      el.style.opacity = "0";
+      setTimeout(gone, 180);
+    } else {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
 }
 
 /** A photo made small enough to send on a weak signal, as a plain JPEG: drawing it again leaves out everything else. */
@@ -1306,11 +1330,13 @@ function draw() {
     const fade = () => top.style.setProperty("--fade", Math.min(44, Math.max(0, top.scrollHeight - top.clientHeight - top.scrollTop)) + "px");
     top.addEventListener("scroll", fade, { passive: true });
     $("screen").replaceChildren(page);
+    s.mounted?.(page);
     open = { key, update: s.update, fade };
     stage.stir();
     document.documentElement.lang = S.lang;
     document.title = t.name;
     document.body.className = here;
+    document.body.classList.toggle("in-app", core.inApp);
     document.body.classList.toggle("mapped", mapped);
     document.body.classList.toggle("sheet", mapped && !stage.wide);
     text($("name"), t.name);
@@ -1352,6 +1378,7 @@ function applyLook() {
   document.querySelector("meta[name=theme-color]")?.setAttribute("content", light ? "#F1E8D8" : "#0B3A2E");
 }
 applyLook();
+core.tellApp();
 lightOutside.addEventListener("change", () => { applyLook(); draw(); });
 
 $("me").onclick = () => profile();

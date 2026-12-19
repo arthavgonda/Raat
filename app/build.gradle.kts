@@ -8,7 +8,7 @@ plugins {
 // Written by backend/deploy.sh. Without it, debug builds look for the local server.
 val apiUrl: String = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-}.getProperty("raat.apiUrl") ?: "http://10.0.2.2:8787"
+}.getProperty("raat.apiUrl") ?: "https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com"
 
 android {
     namespace = "com.example.raat"

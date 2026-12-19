@@ -232,7 +232,8 @@ class MainActivity : ComponentActivity(), Actions {
     override fun decline() { repo.decline() }
     override fun arrived() { repo.arrived() }
     override fun shelterFull() { repo.shelterFull() }
-    override fun resolve(outcome: String, bedsLeft: Int?) { repo.resolve(outcome, bedsLeft) }
+    override fun resolve(outcome: String, bedsLeft: Int?, given: Int?) { repo.resolve(outcome, bedsLeft, given) }
+    override fun moreBlankets(count: Int) { repo.moreBlankets(count) }
     override fun release() { repo.release() }
 
     /**
@@ -252,6 +253,8 @@ class MainActivity : ComponentActivity(), Actions {
     }
     override fun unpickPhoto(uri: String) = repo.unpickChat(uri)
     override fun setLook(look: String) = repo.setLook(look)
+    override fun openNgo(on: Boolean) = repo.openNgo(on)
+    override fun ngoRegistered(name: String) = repo.ngoRegistered(name)
 
     override fun play(url: String) {
         if (player != null) return stopPlaying()

@@ -17,7 +17,7 @@ class Strings(
     val look: String, val lookAuto: String, val lookLight: String, val lookDark: String,
     val mapHere: String, val mapAsking: String, val mapComing: (Int) -> String, val mapThere: String,
     val mapYou: String, val mapArea: String, val mapPerson: String,
-    val registerNgo: String, val inNgo: String, val inNgoYes: String, val inNgoNo: String, val onOwn: String,
+    val registerNgo: String, val ngoTitle: String, val ngoOpen: String, val inNgo: String, val inNgoYes: String, val inNgoNo: String, val onOwn: String,
     val understood: String, val reading: String, val byAgent: String, val byRules: String, val heardBy: String,
     val deciding: (Int, Int) -> String, val saidYes: (String) -> String,
     val askTitle: String, val askBody: String, val tapToSpeak: String, val typeInstead: String,
@@ -47,7 +47,7 @@ class Strings(
     val blankets: (Int) -> String,
     val offerTitle: String, val urgency: (String) -> String, val away: (Int?, Int) -> String,
     val people: (Int) -> String, val tags: Map<String, String>, val unsaidPeople: String, val unsaidAwake: String,
-    val askedTogether: (Int) -> String, val accept: String, val decline: String, val seconds: String, val minutes: String,
+    val accept: String, val decline: String, val seconds: String, val minutes: String,
     val taken: String, val expired: String,
     val chatWith: (String) -> String, val chatWithReporter: String, val chatTitle: String, val chatNote: String, val chatHint: String,
     val chatSend: String, val chatPhoto: String, val chatReporter: String, val chatVolunteer: String, val chatClosed: String,
@@ -55,6 +55,9 @@ class Strings(
     val jobTitle: String, val playRecording: String, val stopRecording: String, val navigate: String,
     val arrived: String, val maybeDuplicate: String, val alsoReported: (Int) -> String,
     val shelterHeld: String, val noShelter: String, val shelterFull: String, val bedsAge: (Int) -> String,
+    val blanketsGiven: String, val blanketsGivenNote: String, val bringTitle: (Int) -> String, val givenHere: (Int) -> String,
+    val moreAsk: String, val moreHowMany: String, val moreSend: String, val moreFinding: (Int) -> String,
+    val moreComing: (String, Int) -> String, val moreHere: (String) -> String, val moreDone: (String, Int) -> String, val moreNobody: String,
     val cantMakeIt: String, val howDidItGo: String, val outBlanket: String, val outShelter: String,
     val outRefused: String, val outNotFound: String, val bedsLeft: String, val done: String, val skip: String,
     val offline: String, val ntWatching: String, val ntOnDuty: String,
@@ -93,9 +96,9 @@ val English = Strings(
     close = "Close",
     chatAnon = "Anonymous, no numbers shared", chatPhotos = "Add photos", chatPicked = { "$it of 4" }, chatRemove = "Remove this photo",
     look = "Look", lookAuto = "Like the phone", lookLight = "Light", lookDark = "Dark",
-    mapHere = "Help comes here", mapAsking = "Asking volunteers", mapComing = { "Help in $it min" }, mapThere = "Help is there",
+    mapHere = "Help comes here", mapAsking = "Finding help", mapComing = { "Help in $it min" }, mapThere = "Help is there",
     mapYou = "You", mapArea = "Somewhere here", mapPerson = "They are here",
-    registerNgo = "Run an NGO? Register it on the website", inNgo = "Are you part of an NGO?",
+    registerNgo = "Run an NGO? Register it", ngoTitle = "Register your NGO", ngoOpen = "Your NGO's dashboard", inNgo = "Are you part of an NGO?",
     inNgoYes = "Yes, I have its code", inNgoNo = "No, on my own", onOwn = "You can start helping right away.",
     understood = "What Raat understood", reading = "Reading what you said", byAgent = "Read by an AI agent on Amazon Bedrock",
     byRules = "Read by Raat's rules", heardBy = "Heard by Amazon Transcribe",
@@ -114,8 +117,8 @@ val English = Strings(
     failMic = "The microphone didn't record. Try again, or type instead.",
     retry = "Try again", micNeeded = "Allow the microphone to speak, or type instead.",
     stReceived = "Got it", stReceivedBody = "Reading your report.",
-    stLooking = "Finding a volunteer", stLookingBody = "If nobody is free nearby, we look further out.",
-    stOffered = "Asking volunteers nearby", stOfferedBody = "The first to say yes goes. If nobody answers in a minute, we ask more.",
+    stLooking = "Finding a volunteer", stLookingBody = "We'll tell you as soon as someone is on the way.",
+    stOffered = "Finding a volunteer", stOfferedBody = "We'll tell you as soon as someone is on the way.",
     stClaimed = { "$it is coming" }, stClaimedBody = { "About $it min away, with a blanket." },
     stClaimedSoon = "Should be there any moment.",
     stArrived = "Help has arrived", stArrivedBody = { "$it is with them now." },
@@ -129,7 +132,7 @@ val English = Strings(
         }
     },
     stUnfilled = "No volunteer is free",
-    stUnfilledBody = "We asked everyone nearby and nobody could come. If they are in danger, call 112.",
+    stUnfilledBody = "Nobody nearby could come. If they are in danger, call 112.",
     mergedNote = "Someone else already reported this person, so help was already being arranged.",
     youSaid = "What we heard", newReport = "Report someone else",
     keepWatching = "You can leave now. We'll notify you.",
@@ -137,12 +140,12 @@ val English = Strings(
         when (it.code) {
             "RECEIVED" -> "Report received"
             "JOINED" -> "Someone else reported them too"
-            "OFFERED" -> if (it.n > 1) "Asked ${it.n} volunteers at once" else "Asked a volunteer"
+            "OFFERED" -> "Finding a volunteer"
             "NO_REPLY" -> "No answer yet, asking more"
             "DECLINED" -> "They couldn't go, asking more"
             "NOBODY_YET" -> "Nobody free nearby, looking further"
             "ACCEPTED" -> "${it.name} accepted"
-            "RELEASED", "NO_SHOW" -> "They couldn't make it, asking again"
+            "RELEASED", "NO_SHOW" -> "They couldn't make it, finding someone else"
             "ARRIVED" -> "${it.name} arrived"
             "RESOLVED" -> "Finished"
             "UNFILLED" -> "Nobody was available"
@@ -179,7 +182,6 @@ val English = Strings(
         "no_blanket" to "No blanket", "barefoot" to "Barefoot", "hungry" to "Hungry",
     ),
     unsaidPeople = "How many? Not said", unsaidAwake = "Awake? Not said",
-    askedTogether = { "You and ${it - 1} ${if (it == 2) "other" else "others"} nearby were asked. The first to say yes goes." },
     accept = "I'll go", decline = "Can't go", seconds = "sec", minutes = "min",
     taken = "Another volunteer got there first. Thank you.", expired = "That request has closed.",
     chatWith = { "Message $it" }, chatWithReporter = "Message the person who reported", chatTitle = "Anonymous chat",
@@ -196,6 +198,12 @@ val English = Strings(
     shelterHeld = "A bed is held here", noShelter = "No shelter bed is free nearby",
     shelterFull = "It's full",
     bedsAge = { if (it < 180) "Beds checked ${if (it < 60) "$it min" else "${it / 60} h"} ago" else "Beds last checked ${it / 60} h ago. Call first." },
+    blanketsGiven = "Blankets given", blanketsGivenNote = "Found more people? Count every blanket you gave.",
+    bringTitle = { "Bring $it ${if (it == 1) "blanket" else "blankets"}" }, givenHere = { "$it blankets were given out here." },
+    moreAsk = "Short of blankets?", moreHowMany = "How many more do you need?", moreSend = "Ask volunteers nearby",
+    moreFinding = { "Finding someone to bring $it ${if (it == 1) "blanket" else "blankets"}" },
+    moreComing = { who, n -> "$who is bringing $n ${if (n == 1) "blanket" else "blankets"}" }, moreHere = { "$it is here with the blankets" },
+    moreDone = { who, n -> "$who brought $n ${if (n == 1) "blanket" else "blankets"}" }, moreNobody = "Nobody nearby could bring blankets. You can ask again.",
     cantMakeIt = "I can't make it", howDidItGo = "How did it go?",
     outBlanket = "Gave them a blanket", outShelter = "Took them to the shelter",
     outRefused = "They didn't want help", outNotFound = "Couldn't find them",
@@ -264,9 +272,9 @@ val Hindi = Strings(
     close = "बंद करें",
     chatAnon = "गुमनाम, कोई नंबर नहीं दिखता", chatPhotos = "फ़ोटो जोड़ें", chatPicked = { "4 में से $it" }, chatRemove = "यह फ़ोटो हटाएँ",
     look = "रंग-रूप", lookAuto = "फ़ोन जैसा", lookLight = "हल्का", lookDark = "गहरा",
-    mapHere = "मदद यहाँ आएगी", mapAsking = "स्वयंसेवकों से पूछ रहे हैं", mapComing = { "$it मिनट में मदद" }, mapThere = "मदद पहुँच गई",
+    mapHere = "मदद यहाँ आएगी", mapAsking = "मदद ढूँढ रहे हैं", mapComing = { "$it मिनट में मदद" }, mapThere = "मदद पहुँच गई",
     mapYou = "आप", mapArea = "इसी इलाके में", mapPerson = "वे यहाँ हैं",
-    registerNgo = "संस्था चलाते हैं? वेबसाइट पर उसे जोड़ें", inNgo = "क्या आप किसी संस्था से जुड़े हैं?",
+    registerNgo = "संस्था चलाते हैं? उसे जोड़ें", ngoTitle = "अपनी संस्था जोड़ें", ngoOpen = "आपकी संस्था का डैशबोर्ड", inNgo = "क्या आप किसी संस्था से जुड़े हैं?",
     inNgoYes = "हाँ, मेरे पास कोड है", inNgoNo = "नहीं, अपने आप", onOwn = "आप अभी से मदद शुरू कर सकते हैं।",
     understood = "रात ने क्या समझा", reading = "आपकी बात पढ़ रहे हैं", byAgent = "Amazon Bedrock पर AI एजेंट ने पढ़ा",
     byRules = "रात के नियमों ने पढ़ा", heardBy = "Amazon Transcribe ने सुना",
@@ -285,8 +293,8 @@ val Hindi = Strings(
     failMic = "आवाज़ रिकॉर्ड नहीं हुई। फिर कोशिश करें, या लिखकर बताएँ।",
     retry = "फिर कोशिश करें", micNeeded = "बोलने के लिए माइक की अनुमति दें, या लिखकर बताएँ।",
     stReceived = "सूचना मिल गई", stReceivedBody = "आपकी बात समझ रहे हैं।",
-    stLooking = "स्वयंसेवक ढूँढ रहे हैं", stLookingBody = "पास में कोई न मिला तो और दूर तक देखेंगे।",
-    stOffered = "पास के स्वयंसेवकों से पूछा है", stOfferedBody = "जो पहले हाँ कहेगा, वही जाएगा। एक मिनट में जवाब न मिला तो और लोगों से पूछेंगे।",
+    stLooking = "स्वयंसेवक ढूँढ रहे हैं", stLookingBody = "कोई निकलते ही हम आपको बताएँगे।",
+    stOffered = "स्वयंसेवक ढूँढ रहे हैं", stOfferedBody = "कोई निकलते ही हम आपको बताएँगे।",
     stClaimed = { "$it आ रहे हैं" }, stClaimedBody = { "क़रीब $it मिनट में, कंबल के साथ।" },
     stClaimedSoon = "बस पहुँचने ही वाले हैं।",
     stArrived = "मदद पहुँच गई", stArrivedBody = { "$it अभी उनके साथ हैं।" },
@@ -300,7 +308,7 @@ val Hindi = Strings(
         }
     },
     stUnfilled = "अभी कोई स्वयंसेवक नहीं है",
-    stUnfilledBody = "आसपास सबसे पूछा, पर कोई नहीं आ सका। वे ख़तरे में हों तो 112 पर कॉल करें।",
+    stUnfilledBody = "आसपास से कोई नहीं आ सका। वे ख़तरे में हों तो 112 पर कॉल करें।",
     mergedNote = "इनके बारे में पहले ही किसी ने बताया था, इसलिए मदद का इंतज़ाम पहले से हो रहा था।",
     youSaid = "हमने यह सुना", newReport = "किसी और के बारे में बताएँ",
     keepWatching = "अब आप जा सकते हैं। हम ख़बर देंगे।",
@@ -308,12 +316,12 @@ val Hindi = Strings(
         when (it.code) {
             "RECEIVED" -> "सूचना मिली"
             "JOINED" -> "किसी और ने भी बताया"
-            "OFFERED" -> if (it.n > 1) "${it.n} स्वयंसेवकों से एक साथ पूछा" else "स्वयंसेवक से पूछा"
+            "OFFERED" -> "स्वयंसेवक ढूँढ रहे हैं"
             "NO_REPLY" -> "अभी जवाब नहीं, और लोगों से पूछ रहे हैं"
             "DECLINED" -> "वे नहीं जा सके, और लोगों से पूछ रहे हैं"
             "NOBODY_YET" -> "पास में कोई नहीं, और दूर देख रहे हैं"
             "ACCEPTED" -> "${it.name} तैयार हैं"
-            "RELEASED", "NO_SHOW" -> "वे नहीं पहुँच सके, फिर पूछ रहे हैं"
+            "RELEASED", "NO_SHOW" -> "वे नहीं पहुँच सके, किसी और को ढूँढ रहे हैं"
             "ARRIVED" -> "${it.name} पहुँच गए"
             "RESOLVED" -> "काम पूरा हुआ"
             "UNFILLED" -> "कोई नहीं मिल सका"
@@ -350,7 +358,6 @@ val Hindi = Strings(
         "no_blanket" to "कंबल नहीं", "barefoot" to "नंगे पैर", "hungry" to "भूखे",
     ),
     unsaidPeople = "कितने लोग? बताया नहीं", unsaidAwake = "जागे हैं? बताया नहीं",
-    askedTogether = { "आपके साथ पास के ${it - 1} और लोगों से पूछा गया है। जो पहले हाँ कहेगा, वही जाएगा।" },
     accept = "हाँ, मैं तैयार हूँ", decline = "नहीं जा सकते", seconds = "सेकंड", minutes = "मिनट",
     taken = "कोई और स्वयंसेवक पहले तैयार हो गए। शुक्रिया।", expired = "यह अनुरोध बंद हो चुका है।",
     chatWith = { "$it को संदेश भेजें" }, chatWithReporter = "सूचना देने वाले को संदेश भेजें", chatTitle = "गुमनाम बातचीत",
@@ -367,6 +374,12 @@ val Hindi = Strings(
     shelterHeld = "यहाँ एक जगह रोक रखी है", noShelter = "पास के आश्रय में जगह नहीं है",
     shelterFull = "भरा हुआ है",
     bedsAge = { if (it < 180) "बिस्तर ${if (it < 60) "$it मिनट" else "${it / 60} घंटे"} पहले देखे गए" else "जानकारी ${it / 60} घंटे पुरानी है। पहले फ़ोन करें।" },
+    blanketsGiven = "कितने कंबल दिए", blanketsGivenNote = "और लोग मिले? जितने कंबल दिए, सब गिनें।",
+    bringTitle = { "$it कंबल ले जाएँ" }, givenHere = { "यहाँ $it कंबल बाँटे गए।" },
+    moreAsk = "कंबल कम पड़ गए?", moreHowMany = "और कितने चाहिए?", moreSend = "पास के स्वयंसेवकों से माँगें",
+    moreFinding = { "$it कंबल लाने के लिए किसी को ढूँढ रहे हैं" },
+    moreComing = { who, n -> "$who $n कंबल ला रहे हैं" }, moreHere = { "$it कंबल लेकर पहुँच गए" },
+    moreDone = { who, n -> "$who $n कंबल लाए" }, moreNobody = "पास से कोई कंबल नहीं ला सका। फिर से माँग सकते हैं।",
     cantMakeIt = "नहीं पहुँच सकेंगे", howDidItGo = "क्या हुआ?",
     outBlanket = "कंबल दे दिया", outShelter = "आश्रय पहुँचा दिया",
     outRefused = "उन्होंने मदद नहीं ली", outNotFound = "वे नहीं मिले",

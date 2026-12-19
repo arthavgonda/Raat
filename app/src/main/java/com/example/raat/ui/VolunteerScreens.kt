@@ -1,11 +1,23 @@
 package com.example.raat.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import com.example.raat.MoreBlankets
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,8 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.example.raat.ui.theme.Pine
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalUriHandler
-import com.example.raat.BuildConfig
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -61,6 +71,7 @@ import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Madder
+import com.example.raat.ui.theme.OnRani
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Sun
@@ -68,6 +79,9 @@ import com.example.raat.ui.theme.Wool
 import kotlinx.coroutines.delay
 
 interface VolunteerActions : ChatActions {
+    /** The NGO sign-up, or its dashboard once there is one, on a page inside the app. */
+    fun openNgo(on: Boolean) {}
+    fun ngoRegistered(name: String) {}
     fun join(name: String, code: String, blankets: Int, phone: String) {}
     fun setTravel(mode: String) {}
     fun finishSetup() {}
@@ -83,7 +97,8 @@ interface VolunteerActions : ChatActions {
     fun dial(phone: String) {}
     fun arrived() {}
     fun shelterFull() {}
-    fun resolve(outcome: String, bedsLeft: Int?) {}
+    fun resolve(outcome: String, bedsLeft: Int?, given: Int? = null) {}
+    fun moreBlankets(count: Int) {}
     fun release() {}
     fun call112() {}
     fun whatsapp(phone: String) {}
@@ -122,9 +137,8 @@ fun JoinScreen(
             PhoneField(s.yourPhone, phone, if (badPhone) s.badPhone else s.phoneHelp, badPhone) { phone = it }
             Blankets(blankets) { blankets = it }
         }
-        // NGOs register and run their dashboard on the website.
-        val web = LocalUriHandler.current
-        LinkButton(s.registerNgo, { runCatching { web.openUri(BuildConfig.API_URL.trimEnd('/') + "/?ngo=new") } })
+        // NGOs register and run their dashboard on a page inside the app.
+        LinkButton(s.registerNgo, { go.openNgo(true) })
     }
 }
 
@@ -225,7 +239,30 @@ fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions, tied: Boolean = t
     }
     val left = ((o.expiresAt - now).coerceAtLeast(0) / 1000).toInt()
     LaunchedEffect(left) { if (left in 1..5) haptic.performHapticFeedback(HapticFeedbackType.ToggleOn) }
-    Page(bottom = {
+    // Swiped left, it is ignored, like "Can't go": the request slides away and they are not asked again.
+    val slide = remember(o.id) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val swipe = Modifier
+        .graphicsLayer { translationX = slide.value; alpha = (1f + slide.value / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f) }
+        .pointerInput(o.id, busy) {
+            if (busy) return@pointerInput
+            val far = minOf(140.dp.toPx(), size.width * .3f)
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    scope.launch {
+                        if (slide.value < -far) {
+                            slide.animateTo(-size.width * 1.1f, tween(220))
+                            go.decline()
+                        } else slide.animateTo(0f, spring())
+                    }
+                },
+                onDragCancel = { scope.launch { slide.animateTo(0f, spring()) } },
+            ) { change, dx ->
+                change.consume()
+                scope.launch { slide.snapTo((slide.value + dx).coerceAtMost(0f)) }
+            }
+        }
+    Page(modifier = swipe, bottom = {
         MainButton(s.accept, {
             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
             go.accept()
@@ -248,9 +285,8 @@ fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions, tied: Boolean = t
             }
         }
         Text(if (LocalLang.current == Lang.HI) o.summaryHi else o.summaryEn, style = type.titleLarge)
-        Facts(o.said, o.urgency)
+        Facts(o.said, o.urgency, ask = o.bring == 0)
         if (o.place.isNotBlank()) Note(o.place)
-        if (o.askedTogether > 1) Note(s.askedTogether(o.askedTogether))
         if (o.etaMin != null) Amount(o.etaMin, s.minutes, s.away(null, o.distanceM))
         else Text(s.away(null, o.distanceM), color = Rani, style = type.displaySmall)
     }
@@ -262,31 +298,41 @@ private fun Tag(urgency: String) {
     Text(
         LocalStrings.current.urgency(urgency),
         Modifier.clip(RoundedCornerShape(8.dp)).background(color).padding(horizontal = 10.dp, vertical = 2.dp),
-        color = if (color == Wool) Pine else Kohl, style = MaterialTheme.typography.labelMedium,
+        color = when (color) { Wool -> Pine; Rani -> OnRani; else -> Kohl }, style = MaterialTheme.typography.labelMedium,
     )
 }
 
 @Composable
-fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unread: Int = 0) {
+fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unread: Int = 0, carried: Int = 1) {
     val s = LocalStrings.current
     val type = MaterialTheme.typography
     val hindi = LocalLang.current == Lang.HI
     var askBeds by rememberSaveable(j.id) { mutableStateOf(false) }
+    // Blankets handed out: as many as were needed, or as they found people, within what they carry.
+    var given by rememberSaveable(j.id) { mutableIntStateOf(maxOf(1, minOf(if (j.bring > 0) j.bring else j.people, carried.coerceAtLeast(1)))) }
     val here = j.status == "ARRIVED"
-    if (askBeds) return BedsLeft(busy) { go.resolve("SHELTER", it) }
+    if (askBeds) return BedsLeft(busy) { go.resolve("SHELTER", it, given) }
     Page(bottom = {
         if (!here) {
             MainButton(s.arrived, go::arrived, enabled = !busy)
             LinkButton(s.cantMakeIt, go::release, Modifier.align(Alignment.CenterHorizontally), enabled = !busy)
         } else EmergencyBar(go::call112)
     }) {
-        Rising(if (here) s.howDidItGo else s.jobTitle, type.displaySmall)
+        Rising(if (here) s.howDidItGo else if (j.bring > 0) s.bringTitle(j.bring) else s.jobTitle, type.displaySmall)
         if (here) {
-            MainButton(s.outBlanket, { go.resolve("BLANKET", null) }, enabled = !busy)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(s.blanketsGiven, style = type.titleMedium)
+                    Note(s.blanketsGivenNote)
+                }
+                Stepper(given, 1..50) { given = it }
+            }
+            MainButton(s.outBlanket, { go.resolve("BLANKET", null, given) }, enabled = !busy)
             if (j.shelter != null) QuietButton(s.outShelter, { askBeds = true }, Modifier.fillMaxWidth(), !busy)
             QuietButton(s.outRefused, { go.resolve("REFUSED", null) }, Modifier.fillMaxWidth(), !busy)
             QuietButton(s.outNotFound, { go.resolve("NOT_FOUND", null) }, Modifier.fillMaxWidth(), !busy)
             StitchRule()
+            if (j.bring == 0) MoreBlanketsPart(j.moreBlankets, busy, go::moreBlankets)
         }
         Tag(j.urgency)
         Text(if (hindi) j.summaryHi else j.summaryEn, style = type.titleLarge)
@@ -299,7 +345,7 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unr
                 QuietButton(s.whatsapp, { go.whatsapp(n) }, Modifier.weight(1f))
             }
         }
-        Facts(j.said, j.urgency)
+        Facts(j.said, j.urgency, ask = j.bring == 0)
         Note(listOfNotNull(j.place.ifBlank { null }, if (j.reports > 1) s.alsoReported(j.reports) else null).joinToString(", "))
         if (j.maybeDuplicate) Text(s.maybeDuplicate, color = Haldi, style = type.bodyMedium)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
@@ -310,7 +356,7 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unr
         }
         StitchRule()
         val sh = j.shelter
-        if (sh == null) Note(s.noShelter) else {
+        if (j.bring > 0) Unit else if (sh == null) Note(s.noShelter) else {
             Text(if (hindi) sh.nameHi else sh.name, style = type.titleLarge)
             Note("${s.shelterHeld}, ${s.away(null, sh.distanceM)}")
             Text(s.bedsAge(sh.ageMin), color = if (sh.ageMin < 180) Lichen else Haldi, style = type.bodyMedium)
@@ -325,6 +371,39 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unr
             EmergencyBar(go::call112)
         }
     }
+}
+
+/**
+ * Short of blankets, having found more people: ask volunteers nearby to bring some. Then who is bringing
+ * them, as the person who reported sees their volunteer.
+ */
+@Composable
+private fun ColumnScope.MoreBlanketsPart(m: MoreBlankets?, busy: Boolean, ask: (Int) -> Unit) {
+    val s = LocalStrings.current
+    val type = MaterialTheme.typography
+    var open by rememberSaveable { mutableStateOf(false) }
+    var count by rememberSaveable { mutableIntStateOf(2) }
+    if (m != null) {
+        Text(
+            when (m.status) {
+                "CLAIMED" -> s.moreComing(m.volunteerName, m.count)
+                "ARRIVED" -> s.moreHere(m.volunteerName)
+                "RESOLVED" -> s.moreDone(m.volunteerName, if (m.given > 0) m.given else m.count)
+                "UNFILLED" -> s.moreNobody
+                else -> s.moreFinding(m.count)
+            },
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = type.titleMedium,
+        )
+        if (m.status == "CLAIMED" && m.etaMin != null) Note(s.mapComing(m.etaMin))
+        if (m.open) return
+    }
+    if (!open) return QuietButton(s.moreAsk, { open = true }, Modifier.fillMaxWidth(), !busy, icon = Glyph.Plus)
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text(s.moreHowMany, Modifier.weight(1f), style = type.titleMedium)
+        Stepper(count, 1..20) { count = it }
+    }
+    MainButton(s.moreSend, { open = false; ask(count) }, enabled = !busy)
+    LinkButton(s.cancel, { open = false }, Modifier.align(Alignment.CenterHorizontally))
 }
 
 @Composable

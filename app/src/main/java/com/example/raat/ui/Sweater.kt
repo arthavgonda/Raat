@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.raat.BuildConfig
 import com.example.raat.LocalStrings
 import com.example.raat.State
 import com.example.raat.ui.theme.Fir
@@ -73,6 +71,7 @@ import com.example.raat.ui.theme.YarnRani
 import com.example.raat.ui.theme.YarnHaldi
 import com.example.raat.ui.theme.Look
 import com.example.raat.ui.theme.Pine
+import com.example.raat.ui.theme.OnRani
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Wool
 import kotlin.math.roundToInt
@@ -114,9 +113,10 @@ internal fun knitBrush(d: Density, kind: Int = DARK_YARN) = knits.getOrPut(d.den
     val w = (12 * d.density).roundToInt()
     val h = (10 * d.density).roundToInt()
     val (base, shine, line) = when (kind) {
+        // Faint, so words and buttons on it stay easy to read.
         LIGHT_YARN -> Triple(.03f, .12f, .17f)
-        CREAM_CLOTH -> Triple(.05f, .3f, .2f)
-        else -> Triple(.16f, .07f, .34f)
+        CREAM_CLOTH -> Triple(.02f, .25f, .09f)
+        else -> Triple(.08f, .05f, .2f)
     }
     ShaderBrush(ImageShader(tile(w, h, d) {
         drawRect(Color.Black.copy(alpha = base))
@@ -255,10 +255,9 @@ fun initialOf(s: State) = s.duty.name.trim().takeIf { s.joined && it.isNotEmpty(
  * screen: most people only ever do one of the two.
  */
 @Composable
-fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, setLook: (String) -> Unit = {}, close: () -> Unit) {
+fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, setLook: (String) -> Unit = {}, openNgo: () -> Unit = {}, close: () -> Unit) {
     val str = LocalStrings.current
     val type = MaterialTheme.typography
-    val uri = LocalUriHandler.current
     BackHandler(onBack = close)
     Box(
         Modifier.fillMaxSize().background(Kohl.copy(alpha = .72f))
@@ -292,6 +291,8 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, set
                     modeIcon.getValue("bike"), if (s.joined) str.meVolunteering else str.firstVolunteer,
                     if (s.joined) str.meVolunteeringSub else str.meJoinSub, volunteering,
                 ) { choose(true) }
+                // An NGO this phone registered: its dashboard, inside the app.
+                if (s.ngo.isNotEmpty()) MenuRow(Glyph.Group, s.ngo, str.ngoOpen, false) { close(); openNgo() }
                 // Dark, light, or as the phone is set (the default). Dark is the better one outdoors at night.
                 Text(str.look.uppercase(), Modifier.padding(top = 6.dp), color = Lichen, style = type.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,7 +300,7 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, set
                         Choice(label, s.look == k, Modifier.weight(1f).heightIn(min = 48.dp)) { setLook(k) }
                     }
                 }
-                LinkButton(str.registerNgo, { close(); uri.openUri(BuildConfig.API_URL + "/?ngo=new") }, Modifier.align(Alignment.CenterHorizontally))
+                if (s.ngo.isEmpty()) LinkButton(str.registerNgo, { close(); openNgo() }, Modifier.align(Alignment.CenterHorizontally))
             }
             LinkButton(str.close, close, Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
         }
@@ -309,10 +310,10 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, set
 @Composable
 private fun MenuRow(icon: ImageVector, title: String, sub: String, here: Boolean, pick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val ink = if (here) Kohl else Wool
+    val ink = if (here) OnRani else Wool
     Row(
         Modifier.squash(source).fillMaxWidth().heightIn(min = 72.dp)
-            .embroidered(if (here) Rani else Moss, 20.dp, edge(if (here) Rani else Moss), if (here) Kohl.copy(alpha = .45f) else null)
+            .embroidered(if (here) Rani else Moss, 20.dp, edge(if (here) Rani else Moss), if (here) OnRani.copy(alpha = .45f) else null)
             .clickable(source, null, role = Role.Button, onClick = pick).padding(horizontal = 20.dp, vertical = 12.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {

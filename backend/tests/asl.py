@@ -1,4 +1,4 @@
-"""Runs statemachine.asl.json in threads, so local runs and tests exercise the
+"""Runs statemachine.asl.json in threads, so the tests exercise the
 real workflow file. Covers only the parts of ASL that file uses, and raises on
 anything else."""
 import json

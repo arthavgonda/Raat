@@ -100,7 +100,7 @@ fun headline(r: ReportView, s: Strings, now: Long = System.currentTimeMillis()):
         s.stClaimed(r.volunteerName) to if (left >= 1) s.stClaimedBody(left) else s.stClaimedSoon
     }
     r.status == "ARRIVED" -> s.stArrived to s.stArrivedBody(r.volunteerName)
-    r.status == "RESOLVED" -> s.stResolved to s.outcome(r.outcome)
+    r.status == "RESOLVED" -> s.stResolved to listOfNotNull(s.outcome(r.outcome), if (r.blanketsGiven > 1) s.givenHere(r.blanketsGiven) else null).joinToString(" ")
     r.status == "UNFILLED" -> s.stUnfilled to s.stUnfilledBody
     else -> null
 }

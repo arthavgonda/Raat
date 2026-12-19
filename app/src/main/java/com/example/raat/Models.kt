@@ -20,6 +20,8 @@ data class ReportView(
     val etaMin: Int? = null,
     val claimedAt: Long? = null,
     val outcome: String = "",
+    /** Blankets the volunteer handed out there, more than one when they found others too. */
+    val blanketsGiven: Int = 0,
     val timeline: List<Step> = emptyList(),
     val pollAfter: Int = 4,
     /** What the words were understood to say; null until the report has been read. */
@@ -31,8 +33,6 @@ data class ReportView(
     val triagedBy: String = "",
     /** Spoken, so Amazon Transcribe heard it; otherwise typed. */
     val spoken: Boolean = false,
-    /** The volunteers being asked right now, or null. */
-    val wave: Wave? = null,
     /** With the volunteer on the way, once one has said yes. */
     val chat: Chat? = null,
 ) {
@@ -43,8 +43,6 @@ data class ReportView(
 }
 
 /** A round of asking, as the reporter sees it: how many, how many still deciding, never who or where. */
-data class Wave(val size: Int, val waiting: Int, val seconds: Int, /** Device clock. */ val endsAt: Long)
-
 data class Offer(
     val id: String,
     val urgency: String,
@@ -57,11 +55,11 @@ data class Offer(
     val offerSeconds: Int,
     /** Device clock, so the countdown stays right between polls. */
     val expiresAt: Long,
-    /** How many nearby were asked at once, this volunteer included. */
-    val askedTogether: Int = 1,
     val said: Said = Said(people),
     /** Roughly where, for the map: the exact spot comes with the job, once they say yes. */
     val area: Area? = null,
+    /** Blankets to bring to another volunteer, who found more people; 0 on an ordinary request. */
+    val bring: Int = 0,
 )
 
 data class Area(val lat: Double, val lng: Double, val radiusM: Int)
@@ -100,7 +98,15 @@ data class Job(
     val route: List<List<Double>> = emptyList(),
     /** With whoever reported the person. */
     val chat: Chat? = null,
+    /** Blankets to bring to another volunteer; 0 on an ordinary job. */
+    val bring: Int = 0,
+    /** This volunteer's own call for more blankets here, and who is bringing them. */
+    val moreBlankets: MoreBlankets? = null,
 )
+
+data class MoreBlankets(val count: Int, val status: String, val volunteerName: String, val etaMin: Int?, val given: Int) {
+    val open get() = status != "RESOLVED" && status != "UNFILLED"
+}
 
 /** One message: [who] is "volunteer" or "reporter"; [photo] a link that works for an hour. */
 data class ChatMessage(val id: String, val mine: Boolean, val who: String, val text: String, val photo: String?, val at: Long)
@@ -126,8 +132,6 @@ data class Duty(
     val offer: Offer? = null,
     val job: Job? = null,
     val pollAfter: Int = 10,
-    /** "taken": this volunteer was asked with others, and one of them is going. */
-    val notice: String = "",
     /** How far away they may be asked, drawn as a circle on the duty map. */
     val reachKm: Int = 15,
 )
@@ -158,6 +162,7 @@ fun parseReport(o: JSONObject, now: Long = System.currentTimeMillis()) = ReportV
     etaMin = o.intOrNull("etaMin"),
     claimedAt = if (o.isNull("claimedAt")) null else o.optLong("claimedAt"),
     outcome = o.str("outcome"),
+    blanketsGiven = o.optInt("blanketsGiven"),
     timeline = o.optJSONArray("timeline").map { Step(it.optLong("t"), it.str("code"), it.str("name"), it.optInt("n", 1)) },
     pollAfter = o.optInt("pollAfter", 4),
     said = if (o.has("tags")) o.said() else null,
@@ -165,9 +170,6 @@ fun parseReport(o: JSONObject, now: Long = System.currentTimeMillis()) = ReportV
     urgency = o.str("urgency"),
     triagedBy = o.str("triagedBy"),
     spoken = o.optBoolean("spoken"),
-    wave = o.optJSONObject("wave")?.let {
-        Wave(it.optInt("size", 1), it.optInt("waiting"), it.optInt("seconds", 60).coerceAtLeast(1), now + it.optLong("secondsLeft") * 1000)
-    },
     chat = parseChat(o.optJSONObject("chat")),
 )
 
@@ -196,6 +198,10 @@ fun parseJob(o: JSONObject) = Job(
         List(a.length()) { i -> a.optJSONArray(i)?.let { p -> listOf(p.optDouble(0), p.optDouble(1)) } }.filterNotNull()
     }.orEmpty(),
     chat = parseChat(o.optJSONObject("chat")),
+    bring = o.optInt("bring"),
+    moreBlankets = o.obj("moreBlankets")?.let {
+        MoreBlankets(it.optInt("count", 1), it.str("status"), it.str("volunteerName"), it.intOrNull("etaMin"), it.optInt("given"))
+    },
 )
 
 /** A number as the server keeps it, the way people write it: 98111 22333, or +91 98111 22333. */
@@ -222,14 +228,13 @@ fun parseDuty(o: JSONObject, now: Long) = Duty(
             summaryEn = it.str("summaryEn"), summaryHi = it.str("summaryHi"),
             people = it.optInt("people", 1), etaMin = it.intOrNull("etaMin"),
             distanceM = it.optInt("distanceM"), offerSeconds = it.optInt("offerSeconds", 60),
-            askedTogether = it.optInt("askedTogether", 1),
             expiresAt = now + it.optLong("secondsLeft") * 1000,
             said = it.said(),
             area = it.obj("area")?.let { a -> Area(a.optDouble("lat"), a.optDouble("lng"), a.optInt("radiusM", 450)) },
+            bring = it.optInt("bring"),
         )
     },
     job = o.obj("job")?.let(::parseJob),
     pollAfter = o.optInt("pollAfter", 10),
-    notice = o.str("notice"),
     reachKm = o.optInt("reachKm", 15),
 )

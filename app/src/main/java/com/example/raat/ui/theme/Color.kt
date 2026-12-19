@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 /**
- * Dark (a bottle-green sweater with cream words) or light (a cream sweater with bottle-green words). Every
+ * Dark (a bottle-green sweater with cream words) or light (a cream sweater with near-black green words). Every
  * colour by job below reads it, so whatever drew with one is drawn again when it changes.
  */
 object Look {
@@ -20,20 +20,21 @@ private fun by(dark: Long, light: Long): () -> Color {
 }
 
 // The colours by job, in each look. The same as the web app's.
-private val pine = by(0xFF0B3A2E, 0xFFF1E8D8)
-private val fir = by(0xFF124B3C, 0xFFE6DAC4)
-private val moss = by(0xFF2A6A56, 0xFFCADFCB)
-private val seam = by(0xFF2E6A57, 0xFFC3B497)
-private val wool = by(0xFFF6EEDF, 0xFF0B3A2E)
-private val lichen = by(0xFFAFCFC0, 0xFF4A665A)
-private val rani = by(0xFFFF86B4, 0xFFE2588F)
-private val haldi = by(0xFFF9C846, 0xFF8F5B00)
+private val pine = by(0xFF0B3A2E, 0xFFFAF6EE)
+private val fir = by(0xFF12463A, 0xFFF1EADD)
+private val moss = by(0xFF1D5546, 0xFFFFFFFF)
+private val seam = by(0xFF3F7A66, 0xFFD3C8B4)
+private val wool = by(0xFFF6EEDF, 0xFF10241D)
+private val lichen = by(0xFFB7D3C6, 0xFF46594F)
+private val rani = by(0xFFFF86B4, 0xFFC42A63)
+private val onRani = by(0xFF33071C, 0xFFFFFFFF)
+private val haldi = by(0xFFF9C846, 0xFF8A5A00)
 
 /** The cloth everything is knitted on. */
 val Pine: Color get() = pine()
 /** Pockets and sheets on it. */
 val Fir: Color get() = fir()
-/** The yarn of the plain buttons: lighter than the cloth, so they stand off it. */
+/** The plain buttons: a solid colour, outlined in Wool so they stand off the cloth. */
 val Moss: Color get() = moss()
 /** Lines. */
 val Seam: Color get() = seam()
@@ -43,6 +44,8 @@ val Wool: Color get() = wool()
 val Lichen: Color get() = lichen()
 /** The one thing to do, and what is happening now. Deeper in the light look, to read on cream. */
 val Rani: Color get() = rani()
+/** Words on Rani: dark on the bright pink, white on the deep one. */
+val OnRani: Color get() = onRani()
 /** Warnings, and good news. Deeper in the light look. */
 val Haldi: Color get() = haldi()
 

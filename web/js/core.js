@@ -16,6 +16,14 @@ export const MAX_SECONDS = 30;
 // left in the history.
 const params = new URLSearchParams(location.search), linkJoin = params.get("join"), linkCoord = params.get("coord");
 const linkNgo = params.get("ngo") === "new";
+// ?app=1: opened inside the Android app, for an NGO only: its sign-up, then its dashboard. The app passes its
+// look and language, draws its own bar, and is told the NGO's name once there is one.
+export const inApp = params.get("app") === "1" && !!window.RaatApp;
+if (inApp) {
+  const look = params.get("look"), lang = params.get("lang");
+  if (look === "light" || look === "dark") save("look", look);
+  if (lang === "hi" || lang === "en") save("lang", lang);
+}
 if (linkJoin || linkCoord || linkNgo) {
   params.delete("join");
   params.delete("coord");
@@ -45,6 +53,16 @@ export const S = {
 if (saved("report")) S.report = { id: saved("report"), status: "RECEIVED", timeline: [] };
 if (linkJoin) S.tab = "volunteer";
 if (linkCoord) S.tab = "ngo";
+if (inApp) {
+  // Signed up already: the dashboard. Otherwise the sign-up form, every time.
+  if (S.coordinator) S.tab = "ngo";
+  else S.registering = true;
+  S.welcomed = true;
+}
+/** Tells the app the NGO it now runs, so its profile can offer the dashboard. */
+export const tellApp = () => { if (inApp && S.coordinator) window.RaatApp.registered(S.coordinator); };
+/** Back to the app, from the sign-up's Cancel. */
+export const leaveApp = () => window.RaatApp?.close();
 export const metresBetween = (a, b) => metres(a, b);
 
 /**
@@ -391,6 +409,7 @@ export const registerNgo = (name, contact, phone, city) => act(async () => {
   save("tab", "ngo");
   save("welcomed", "1");
   set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo", registering: false, welcomed: true });
+  tellApp();
 });
 export const removeMember = id => coordinate("POST", `/org/members/${id}/remove`, {});
 export const newJoinCode = () => coordinate("POST", "/org/code", {});
@@ -457,6 +476,8 @@ export const decline = () => act(async () => {
 });
 const job = name => act(async () => duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/${name}`, {})).job }));
 export const arrived = () => job("arrived");
+/** Short of blankets: volunteers nearby who carry some are asked to bring [count], and NGOs around see it. */
+export const moreBlankets = count => act(async () => duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/more-blankets`, { count })).job }));
 
 // -------------------------------------------------------------- chat ---
 
@@ -472,10 +493,11 @@ export const sendChat = (text, photos = []) => act(async () => {
   }
 });
 export const shelterFull = () => job("shelter-full");
-export const resolve = (outcome, bedsLeft) => act(async () => {
-  await ask("POST", `/jobs/${S.duty.job.id}/resolve`, { outcome, ...(bedsLeft !== undefined && { bedsLeft }) });
+/** given: blankets handed out there, more than one when they found others in the cold too. */
+export const resolve = (outcome, bedsLeft, given) => act(async () => {
+  await ask("POST", `/jobs/${S.duty.job.id}/resolve`, { outcome, ...(bedsLeft !== undefined && { bedsLeft }), ...(given !== undefined && { given }) });
   hush();
-  const used = outcome === "BLANKET" || outcome === "SHELTER" ? 1 : 0;
+  const used = given ?? (outcome === "BLANKET" || outcome === "SHELTER" ? 1 : 0);
   duty({ job: null, blankets: Math.max(0, S.duty.blankets - used) });
 });
 export const release = () => act(async () => {
@@ -587,7 +609,6 @@ export async function poll() {
       if (d.offer) d.offer.expiresAt = Date.now() + d.offer.secondsLeft * 1000;
       // While off duty the number on screen is ahead of the server.
       if (at === revision) set({ duty: d.onDuty || d.job ? d : { ...d, blankets: S.duty.blankets } });
-      if (d.notice === "taken") set({ notice: "taken" });  // asked with others, and one of them is going
       waits.push(d.pollAfter);
     }
     if (S.notice === "offline") set({ notice: null });

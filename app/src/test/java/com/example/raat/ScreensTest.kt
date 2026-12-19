@@ -36,10 +36,9 @@ class ScreensTest {
     private val place = Place(28.6139, 77.2090, 12, "Gate 2, Rajiv Chowk")
     private val heard = "सड़क किनारे एक बुज़ुर्ग आदमी सो रहे हैं, बहुत ठिठुर रहे हैं, उनके पास कंबल नहीं है।"
     private val report = ReportView("r1", "OFFERED", place = place.label, lat = place.lat, lng = place.lng, heard = heard,
-        said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")), urgency = "high", triagedBy = "agent", spoken = true,
-        wave = Wave(3, 2, 45, now + 28_000))
+        said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")), urgency = "high", triagedBy = "agent", spoken = true)
     private val offer = Offer("i1", "high", place.label, "Elderly man shivering on the footpath by gate 2, no blanket.",
-        "गेट 2 के पास फुटपाथ पर बुज़ुर्ग ठिठुर रहे हैं, कंबल नहीं है।", 1, 6, 1400, 45, now + 28_000, askedTogether = 3,
+        "गेट 2 के पास फुटपाथ पर बुज़ुर्ग ठिठुर रहे हैं, कंबल नहीं है।", 1, 6, 1400, 45, now + 28_000,
         said = Said(1, true, listOf("elderly", "shivering", "no_blanket")))
     private val job = Job("i1", "CLAIMED", "high", place.lat, place.lng, place.label, 1, 2, true, offer.summaryEn, offer.summaryHi,
         Shelter("Demo shelter B", "डेमो आश्रय B", "", 0.0, 0.0, 32, 1250), "http://x/a.m4a",
@@ -50,7 +49,7 @@ class ScreensTest {
         ChatMessage("2", !volunteerSide, "reporter", "", "http://x/p.jpg", t0 + 320),
         ChatMessage("3", volunteerSide, "volunteer", "Got it, two minutes away.", null, t0 + 400),
     ))
-    private val coming = report.copy(status = "CLAIMED", wave = null, volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60,
+    private val coming = report.copy(status = "CLAIMED", volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60,
         timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"), chat = talk(false))
 
     private val screens = mapOf(
@@ -66,7 +65,7 @@ class ScreensTest {
         "36-chat-photos" to (State(report = coming, chatOpen = true, chatPicked = listOf("content://photos/1", "content://photos/2")) to false),
         "34-profile" to (State() to false),
         "35-profile-volunteer" to (vol.copy(memberOrg = "Goonj Dehradun") to true),
-        "06-resolved" to (State(report = report.copy(status = "RESOLVED", wave = null, outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
+        "06-resolved" to (State(report = report.copy(status = "RESOLVED", outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
         "06-shared" to (State(report = report.copy(callbackPhone = "9811122333", timeline = steps("RECEIVED", "LOOKING", "OFFERED:3"))) to false),
         "07-emergency" to (State(report = report.copy(status = "EMERGENCY", emergency = true, timeline = steps("RECEIVED", "EMERGENCY"))) to false),
         "09-off-duty" to (State(isVolunteer = true, duty = Duty(false, 2, "Imran")) to true),
@@ -74,6 +73,10 @@ class ScreensTest {
         "11-offer" to (vol.copy(duty = vol.duty.copy(offer = offer)) to true),
         "12-job" to (vol.copy(duty = vol.duty.copy(job = job.copy(chat = talk(true).copy(messages = talk(true).messages.take(2))))) to true),
         "13-arrived" to (vol.copy(duty = vol.duty.copy(job = job.copy(status = "ARRIVED"))) to true),
+        "37-more-blankets" to (vol.copy(duty = vol.duty.copy(job = job.copy(status = "ARRIVED",
+            moreBlankets = MoreBlankets(3, "CLAIMED", "Asha", 6, 0)))) to true),
+        "38-bring" to (vol.copy(duty = vol.duty.copy(job = job.copy(bring = 3, shelter = null,
+            summaryEn = "Imran needs 3 more blankets here, for people in the cold.", said = Said(3, true, listOf("no_blanket"))))) to true),
         "14-taken" to (vol.copy(notice = Notice.TAKEN) to true),
         "15-pending" to (State(pending = "Goonj Dehradun") to true),
         "16-removed" to (State(notice = Notice.REMOVED) to true),

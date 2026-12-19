@@ -64,6 +64,10 @@ data class State(
     val chatPicked: List<String> = emptyList(),
     /** "light", "dark", or "" for whatever the phone is set to. */
     val look: String = "",
+    /** The NGO this phone registered and runs, from its page inside the app. */
+    val ngo: String = "",
+    /** That page is open: the NGO's sign-up, or its dashboard. */
+    val ngoOpen: Boolean = false,
 )
 
 /** Which chat: this phone's job, or its report. */
@@ -98,6 +102,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             weave = prefs.getString("weave", "")!!.split(",").mapNotNull { it.toFloatOrNull() },
             travel = prefs.getString("travel", "")!!,
             look = prefs.getString("look", "")!!,
+            ngo = prefs.getString("ngo", "")!!,
             onboarded = prefs.getInt("onboarded", 0),
             // Anyone who has used the app before is past the first screen.
             welcomed = prefs.getBoolean("welcomed", false) || prefs.contains("token") || prefs.contains("volunteer"),
@@ -345,6 +350,15 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         }
     }
 
+    fun openNgo(on: Boolean) = state.update { it.copy(ngoOpen = on) }
+
+    /** The page inside the app says which NGO this phone now runs. */
+    fun ngoRegistered(name: String) {
+        if (name.isBlank() || name == state.value.ngo) return
+        prefs.edit().putString("ngo", name).apply()
+        state.update { it.copy(ngo = name) }
+    }
+
     /** "light", "dark", or "" to follow the phone. */
     fun setLook(look: String) {
         prefs.edit().putString("look", look).apply()
@@ -456,12 +470,19 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         setJob(api.post("/jobs/$id/$name").getJSONObject("job").let(::parseJob))
     }
 
-    fun resolve(outcome: String, bedsLeft: Int?) = act {
+    /** given: blankets handed out there, more than one when they found others in the cold too. */
+    fun resolve(outcome: String, bedsLeft: Int?, given: Int? = null) = act {
         val duty = state.value.duty
         val id = duty.job?.id ?: return@act
-        api.post("/jobs/$id/resolve", "outcome" to outcome, "bedsLeft" to bedsLeft)
-        val used = if (outcome == "BLANKET" || outcome == "SHELTER") 1 else 0
+        api.post("/jobs/$id/resolve", "outcome" to outcome, "bedsLeft" to bedsLeft, "given" to given)
+        val used = given ?: if (outcome == "BLANKET" || outcome == "SHELTER") 1 else 0
         setDutyState(duty.copy(job = null, blankets = (duty.blankets - used).coerceAtLeast(0)))
+    }
+
+    /** Short of blankets: volunteers nearby who carry some are asked to bring [count], and NGOs around see it. */
+    fun moreBlankets(count: Int) = act {
+        val id = state.value.duty.job?.id ?: return@act
+        setJob(api.post("/jobs/$id/more-blankets", "count" to count).getJSONObject("job").let(::parseJob))
     }
 
     fun release() = act {
@@ -539,7 +560,6 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
                 if (at == revision) setDutyState(
                     if (d.onDuty || d.job != null) d else d.copy(blankets = state.value.duty.blankets),
                 )
-                if (d.notice == "taken") state.update { it.copy(notice = Notice.TAKEN) }
                 waits += d.pollAfter
             }
             if (state.value.notice == Notice.OFFLINE) dismissNotice()

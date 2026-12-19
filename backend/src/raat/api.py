@@ -214,7 +214,9 @@ def report_card(inc, ours):
             "reports": inc.get("reports", 1), "asking": len(inc.get("asking") or ()),
             "volunteerName": inc.get("volunteerName", ""), "volunteerId": vol if vol in ours else "",
             "otherGroup": bool(vol) and vol not in ours, "etaMin": inc.get("etaMin"), "claimedAt": inc.get("claimedAt"),
-            "timeline": [{k: e[k] for k in ("t", "code", "name", "n", "outcome") if k in e} for e in inc.get("timeline", [])]}
+            # Given out there, and blankets a volunteer called for.
+            "blanketsGiven": int(inc.get("blanketsGiven", 0)), "blanketsNeeded": int(inc.get("blanketsNeeded", 0)),
+            "timeline": [{k: e[k] for k in ("t", "code", "name", "n", "outcome", "given") if k in e} for e in inc.get("timeline", [])]}
 
 
 def ask_again(me, _body, inc_id):
@@ -303,9 +305,8 @@ def poll_duty(me, _body, _id):
         if inc and me["id"] in (inc.get("asking") or ()) and inc["offerExpires"] > store.now():
             out["offer"] = offer_view(inc, me)
         out["pollAfter"] = config.POLL_ACTIVE_S
-    if me.get("missed"):  # asked together with others, and one of them is going
-        out["notice"] = "taken"
-        store.update("DEV", me["id"], "REMOVE missed", {":i": me["missed"]}, cond="missed = :i")
+    # Nobody is told that someone else took a request they did not answer: it just goes. Only a tap on
+    # "I'll go" that comes too late hears so, from accept().
     return out
 
 
@@ -323,7 +324,7 @@ def offer_view(inc, me):
             "distanceM": round(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"])),
             "secondsLeft": max(0, int(inc["offerExpires"]) - store.now()),
             "offerSeconds": config.OFFER_SECONDS[inc["urgency"]],
-            "askedTogether": len(inc.get("offerEta") or {}), "area": area(inc)}
+            "bring": int(inc.get("blanketsNeeded", 0)), "area": area(inc)}
 
 
 def area(inc):
@@ -359,8 +360,47 @@ def job_view(inc):
             "callbackPhones": sorted(inc.get("callbackPhones") or []),
             # The streets from where the volunteer said yes, from Amazon Location. None: the map draws a straight line.
             "route": json.loads(inc["routeJson"]) if inc.get("routeJson") else None,
-            # With whoever reported the person, without numbers.
-            "chat": chat.view(inc, inc.get("claimedBy"))}
+            # With whoever reported the person, without numbers. None on a call for blankets: the volunteer is there.
+            "chat": chat.view(inc, inc.get("claimedBy")) if inc.get("kind") != "blankets" else None,
+            # Bringing blankets to another volunteer, not finding someone.
+            "bring": int(inc.get("blanketsNeeded", 0)),
+            # This volunteer's own call for more blankets here, and who is bringing them.
+            "moreBlankets": more_blankets_view(inc)}
+
+
+def more_blankets_view(inc):
+    ask = inc.get("moreBlanketsId") and store.get("INC", inc["moreBlanketsId"])
+    if not ask:
+        return None
+    return {"count": int(ask["blanketsNeeded"]), "status": ask["status"], "volunteerName": ask.get("volunteerName", ""),
+            "etaMin": ask.get("etaMin"), "claimedAt": ask.get("claimedAt"), "given": int(ask.get("blanketsGiven", 0))}
+
+
+def more_blankets(me, body, inc_id):
+    """Short of blankets where they are, having found more people: nearby volunteers carrying blankets are
+    asked to bring some, first to say yes goes, as with any request; NGO dashboards around see it too."""
+    volunteer(me)
+    inc = store.get("INC", inc_id) or {}
+    if inc.get("claimedBy") != me["id"] or inc["status"] not in ("CLAIMED", "ARRIVED") or inc.get("kind") == "blankets":
+        raise Http(409, "not_yours")
+    count = _int(body.get("count", 1), 1, 20, "count")
+    before = inc.get("moreBlanketsId", "")
+    if before and (store.get("INC", before) or {}).get("status") not in (None, "RESOLVED", "UNFILLED"):
+        return {"job": job_view(inc)}  # already being brought, or still asking
+    at, name = store.now(), me.get("name") or "A volunteer"
+    # The id stays within the 40 characters an id may have.
+    ask = {"id": f"{inc_id[:27]}-b{at}", "kind": "blankets", "status": "DISPATCHING", "createdAt": at, "reports": 1, "round": 0,
+           "gsi1pk": f"INCS#{geo.geohash(inc['lat'], inc['lng'], store.NEAR_P)}", "gsi1sk": f"{at:010d}",
+           "lat": inc["lat"], "lng": inc["lng"], "accuracy": inc.get("accuracy", 0), "place": inc.get("place", ""),
+           "audioKey": "", "urgency": inc["urgency"], "people": count, "peopleSaid": True, "tags": ["no_blanket"],
+           "summaryEn": f"{name} needs {count} more {'blanket' if count == 1 else 'blankets'} here, for people in the cold.",
+           "summaryHi": f"{name} को यहाँ ठंड में लोगों के लिए {count} और कंबल चाहिए।",
+           "planVolunteers": [], "planShelter": "", "triagedBy": "volunteer", "emergencyReason": "", "maybeDuplicateOf": "",
+           "blanketsNeeded": count, "forIncident": inc_id,
+           "timeline": [store.event("RECEIVED"), store.event("LOOKING")]}
+    if store.open_blankets(ask, inc_id, me["id"], before):
+        start(ask["id"], {"resume": True, "reportId": ask["id"], "incidentId": ask["id"]})
+    return {"job": job_view(store.get("INC", inc_id))}
 
 
 def _chat(inc, me, who, body):
@@ -408,11 +448,12 @@ def accept(me, _body, inc_id):
     line = routes.route_line(me["lat"], me["lng"], inc["lat"], inc["lng"], me.get("travel"))
     store.update("INC", inc_id, "SET etaMin = :e" + (", routeJson = :r" if line else ""),
                  {":e": int(eta), **({":r": json.dumps(line, separators=(",", ":"))} if line else {})})
-    # Everyone else asked is let go, and told someone is on the way.
+    # Everyone else asked is let go, quietly: their request disappears, with no message.
     for other in (inc.get("offered") or set()) - {me["id"]}:
-        store.free_volunteer(other, inc_id, taken=True)
+        store.free_volunteer(other, inc_id)
     worker.signal(inc.get("taskToken"), "accepted")
-    store.hold_bed(inc)
+    if inc.get("kind") != "blankets":  # bringing blankets to a volunteer needs no bed
+        store.hold_bed(inc)
     return {"job": job_view(store.get("INC", inc_id))}
 
 
@@ -451,7 +492,9 @@ def resolve(me, body, inc_id):
     outcome = body.get("outcome")
     if outcome not in OUTCOMES:
         raise Http(400, "bad_outcome")
-    inc = store.close_incident(inc_id, me["id"], outcome)
+    # Blankets handed out: one by default when they gave one or took them to a shelter, more if they found others.
+    given = _int(body.get("given", 1 if outcome in ("BLANKET", "SHELTER") else 0), 0, 50, "given")
+    inc = store.close_incident(inc_id, me["id"], outcome, given)
     if not inc:
         cur = store.get("INC", inc_id) or {}
         if cur.get("claimedBy") == me["id"] and cur["status"] == "RESOLVED":
@@ -574,26 +617,33 @@ def view_report(me, _body, rep_id):
            "spoken": bool(rep.get("audioKey")), "pollAfter": config.POLL_ACTIVE_S}
     if rep.get("incidentId"):
         inc = store.get("INC", rep["incidentId"])
-        out.update(status=inc["status"], urgency=inc["urgency"], timeline=inc["timeline"],
+        out.update(status=inc["status"], urgency=inc["urgency"], timeline=for_reporter(inc["timeline"]),
                    summaryEn=inc["summaryEn"], summaryHi=inc["summaryHi"], **said(inc),
                    volunteerName=inc.get("volunteerName", ""), etaMin=inc.get("etaMin"),
-                   claimedAt=inc.get("claimedAt"), outcome=inc.get("outcome", ""),
-                   asked=len(inc.get("offered") or ()) + len(inc.get("declined") or ()),
-                   triagedBy=inc.get("triagedBy", ""), wave=wave(inc), chat=chat.view(inc, me["id"]))
+                   claimedAt=inc.get("claimedAt"), outcome=inc.get("outcome", ""), blanketsGiven=int(inc.get("blanketsGiven", 0)),
+                   triagedBy=inc.get("triagedBy", ""), chat=chat.view(inc, me["id"]))
         if inc["status"] in ("RESOLVED", "UNFILLED"):
             out["pollAfter"] = 0
     return out
 
 
-def wave(inc):
-    """The volunteers being asked right now, as the reporter sees them: how many, how many are still
-    deciding, and the time left. Never who they are or where."""
-    if inc["status"] != "OFFERED" or not inc.get("offerExpires"):
-        return None
-    waiting = len(inc.get("asking") or ())
-    sizes = [int(e.get("n", 1)) for e in inc["timeline"] if e["code"] == "OFFERED"]
-    return {"size": max(sizes[-1] if sizes else 0, waiting), "waiting": waiting,
-            "secondsLeft": max(0, int(inc["offerExpires"]) - store.now()), "seconds": config.OFFER_SECONDS[inc["urgency"]]}
+# What the person who reported is told: where things stand. Never how many volunteers were asked, who
+# did not answer or said no, or how far the search went; only that a volunteer is being found, who is coming,
+# and, if they drop out, that someone else is being found.
+REPORTER_SEES = {"RECEIVED", "JOINED", "OFFERED", "ACCEPTED", "RELEASED", "NO_SHOW", "ARRIVED", "RESOLVED", "UNFILLED", "EMERGENCY", "AGAIN"}
+
+
+def for_reporter(timeline):
+    out = []
+    for e in timeline:
+        if e["code"] not in REPORTER_SEES:
+            continue
+        if e["code"] == "OFFERED":
+            if out and out[-1]["code"] == "OFFERED":
+                continue  # one "finding a volunteer" for each search, however many rounds it takes
+            e = {k: v for k, v in e.items() if k != "n"}
+        out.append(e)
+    return out
 
 
 def set_callback(me, body, rep_id):
@@ -656,6 +706,7 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("POST", "/jobs/([^/]+)/resolve", resolve),
     ("POST", "/jobs/([^/]+)/release", release),
     ("POST", "/jobs/([^/]+)/shelter-full", shelter_full),
+    ("POST", "/jobs/([^/]+)/more-blankets", more_blankets),
 )]
 
 

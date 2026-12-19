@@ -254,7 +254,8 @@ def area_snapshot(lat, lng, accuracy=0):
             d = geo.haversine_m(lat, lng, it["lat"], it["lng"])
             # Phone GPS between buildings is poor, so allow for both errors.
             limit = min(config.DEDUPE_MAX_M, 40 + float(accuracy) + float(it.get("accuracy", 0)))
-            if it["createdAt"] >= oldest and d <= limit:
+            # A volunteer's call for more blankets is not someone new to merge a report into.
+            if it["createdAt"] >= oldest and d <= limit and not it.get("blankets"):
                 found.append({"id": it["sk"][4:], "distanceM": round(d),
                               "minutesAgo": (now() - int(it["createdAt"])) // 60,
                               "summary": it.get("summary", "")})
@@ -328,10 +329,9 @@ def reserve_volunteer(vol_id, inc_id):
                        "AND attribute_not_exists(activeIncident)")
 
 
-def free_volunteer(vol_id, inc_id, taken=False):
-    """Withdraws an offer. taken: someone else said yes, and this phone will be told so."""
-    update("DEV", vol_id, "REMOVE offerIncident" + (" SET missed = :i" if taken else ""),
-           {":i": inc_id}, cond="offerIncident = :i")
+def free_volunteer(vol_id, inc_id):
+    """Withdraws an offer, without a word: the request just goes from their phone."""
+    update("DEV", vol_id, "REMOVE offerIncident", {":i": inc_id}, cond="offerIncident = :i")
 
 
 def claim(inc_id, vol):
@@ -389,27 +389,46 @@ def share_callback(inc_id, rep_id, number, old=""):
                cond="attribute_exists(areaCell)")
 
 
-def close_incident(inc_id, vol_id, outcome):
+def close_incident(inc_id, vol_id, outcome, given):
+    """given: blankets handed out there, more than one when the volunteer found others in the cold too.
+    They come off what the volunteer carries, never below none."""
     inc = get("INC", inc_id)
     if not inc or inc.get("claimedBy") != vol_id:
         return None
-    gives_blanket = 1 if outcome in ("BLANKET", "SHELTER") else 0
+    left = max(0, int((get("DEV", vol_id) or {}).get("blankets", 0)) - given)
     ok = transact([
         {"Update": {
             "Key": {"pk": f"INC#{inc_id}", "sk": "META"},
-            "UpdateExpression": ("SET #s = :s, outcome = :o, timeline = list_append(timeline, :e) "
+            "UpdateExpression": ("SET #s = :s, outcome = :o, blanketsGiven = :g, timeline = list_append(timeline, :e) "
                                  "REMOVE areaCell, callbackPhones"),
             "ConditionExpression": "claimedBy = :v AND #s <> :s",
             "ExpressionAttributeNames": {"#s": "status"},
-            "ExpressionAttributeValues": {":s": "RESOLVED", ":o": outcome, ":v": vol_id,
-                                          ":e": [event("RESOLVED", outcome=outcome)]}}},
+            "ExpressionAttributeValues": {":s": "RESOLVED", ":o": outcome, ":v": vol_id, ":g": given,
+                                          ":e": [event("RESOLVED", outcome=outcome, given=given)]}}},
         {"Update": {"Key": {"pk": f"DEV#{vol_id}", "sk": "META"},
-                    "UpdateExpression": "SET blankets = blankets - :b REMOVE activeIncident",
+                    "UpdateExpression": "SET blankets = :left REMOVE activeIncident",
                     "ConditionExpression": "activeIncident = :i",
-                    "ExpressionAttributeValues": {":i": inc_id, ":b": gives_blanket}}},
+                    "ExpressionAttributeValues": {":i": inc_id, ":left": left}}},
         {"Delete": {"Key": {"pk": f"AREA#{inc['areaCell']}", "sk": f"INC#{inc_id}"}}},
     ]) if inc.get("areaCell") else False
     return inc if ok else None
+
+
+def open_blankets(ask, parent_id, vol_id, before):
+    """A volunteer's call for more blankets, as a request of its own at the same spot. Once per job at a time:
+    [before] is the call the job had when read, so two taps at once open one."""
+    cell = geo.geohash(ask["lat"], ask["lng"], AREA_P)
+    return transact([
+        {"Put": {"Item": {"pk": f"AREA#{cell}", "sk": f"INC#{ask['id']}", "lat": ask["lat"], "lng": ask["lng"],
+                          "accuracy": ask["accuracy"], "ttl": ttl(1), "createdAt": ask["createdAt"],
+                          "summary": ask["summaryEn"], "blankets": True}}},
+        {"Put": {"Item": {**ask, "pk": f"INC#{ask['id']}", "sk": "META", "areaCell": cell, "ttl": ttl()},
+                 "ConditionExpression": "attribute_not_exists(pk)"}},
+        {"Update": {"Key": {"pk": f"INC#{parent_id}", "sk": "META"},
+                    "UpdateExpression": "SET moreBlanketsId = :b",
+                    "ConditionExpression": "claimedBy = :v AND " + ("moreBlanketsId = :old" if before else "attribute_not_exists(moreBlanketsId)"),
+                    "ExpressionAttributeValues": {":b": ask["id"], ":v": vol_id, **({":old": before} if before else {})}}},
+    ])
 
 
 def leave_area(inc):

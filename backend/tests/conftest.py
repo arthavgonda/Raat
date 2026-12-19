@@ -7,7 +7,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
-from local.stack import INVITE, Stack  # noqa: E402
+from stack import INVITE, Stack  # noqa: E402
 
 HERE = (28.6139, 77.2090)
 
@@ -26,10 +26,10 @@ class World(Stack):
                                            "lng": HERE[1], "blankets": blankets}, t)[0] == 200
         return t
 
-    def report(self, text="A man is sleeping on the footpath", token=None, at=HERE, **kw):
+    def report(self, text="A man is sleeping on the footpath", token=None, at=HERE, rid=None, **kw):
         token = token or self.phone()
         World.n += 1
-        rid = f"report-{World.n:06d}"
+        rid = rid or f"report-{World.n:06d}"
         s, b = self.call("POST", "/reports",
                          {"id": rid, "text": text, "lat": at[0], "lng": at[1], **kw}, token)
         assert s == 200, b

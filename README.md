@@ -20,8 +20,9 @@ Raat connects the two in the minute after someone notices.
 
 **Someone passing by.** No account and no sign-up. They speak or type what they see, and their location goes
 with it. If it sounds like a medical emergency (not waking up, not breathing, blue lips), Raat tells them to call
-112 first. Otherwise they follow the report on a map: asking volunteers, someone on the way with an arrival time,
-helped. The map shows where help is coming, never where the volunteer is.
+112 first. Otherwise they follow the report on a map: finding a volunteer, someone on the way with an arrival time,
+helped. They are told only where things stand, never how many volunteers were asked or said no. The map shows
+where help is coming, never where the volunteer is.
 After sending, they can leave their number so the volunteer can call if they can't find the person.
 Once a volunteer says yes, the two can also write to each other in an anonymous chat and send photos of the spot,
 with no number shown on either side. It looks like any messaging app: who it is with along the top, the thread,
@@ -29,12 +30,17 @@ and a box at the bottom. Up to four photos wait above the box, each with a cross
 
 **A volunteer.** They go on duty with the number of blankets they carry. When someone near them needs help,
 the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers
-are asked at once, as a ride app does, and the first to tap goes. Before saying yes they see only roughly where,
+are asked at once, as a ride app does, and the first to tap goes. The others are not told someone else went: the
+request just disappears from their phone, silently. Only someone who taps "I'll go" too late hears it was taken.
+Swiping a request left ignores it, like "Can't go". Before saying yes they see only roughly where,
 a circle a few streets wide; after, the exact spot, the streets to it, a shelter with a bed held for them, the
 reporter's recording, the chat with whoever reported, a Google Maps button with directions for how they travel,
 and Call and WhatsApp buttons if the reporter left a number. The spot is always where the report was sent from,
 never the reporter's live location. They close the job with what happened: blanket given, taken to a
-shelter, refused help, or not found.
+shelter, refused help, or not found, and how many blankets they gave, since they often find more people there.
+If they run short, "Short of blankets?" asks volunteers nearby who carry blankets to bring however many are
+needed. It goes out like any request, first to say yes goes, and shows on NGO dashboards around. The
+volunteer who asked sees who is bringing them and when.
 
 **An NGO coordinator.** A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
 shelters and free beds, and a button to ask volunteers again when nobody went.
@@ -45,8 +51,9 @@ Raat's own group, and the Raat team can take anyone out from its dashboard. Befo
 rough area; the exact spot comes after. An NGO's code is only for joining that NGO, whose coordinator approves
 its own people.
 
-**An NGO registers itself** on the website ("Run an NGO? Register it", also linked from the app) and gets its
-dashboard and join code at once. Until the Raat team has phoned and checked it, two things wait: its shelters
+**An NGO registers itself** on the website or in the app ("Run an NGO? Register it", in the profile) and gets its
+dashboard and join code at once. In the app the sign-up and the dashboard open on a page inside it, in the app's
+look and language; they are the web app's own pages, so there is one dashboard to keep. Until the Raat team has phoned and checked it, two things wait: its shelters
 are not offered to volunteers, since a made-up shelter could lure people, and its dashboard does not show
 reports, which say where people sleep. The Raat team sees new NGOs on its dashboard and checks each with one tap.
 
@@ -87,7 +94,7 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 | Problem | How Raat handles it |
 |---|---|
 | Two people report the same person | The agent compares descriptions of open reports nearby. A per-area counter in DynamoDB makes the write fail if another report landed meanwhile, and the agent looks again. When unsure, it sends a second volunteer, since two volunteers is better than none. |
-| Two volunteers tap yes at the same moment | One DynamoDB transaction that only succeeds while nobody holds the job. The other volunteer is told someone is already going. |
+| Two volunteers tap yes at the same moment | One DynamoDB transaction that only succeeds while nobody holds the job. The one who tapped too late is told someone is already going; those who did not tap are not disturbed. |
 | Nobody answers | When the request runs out, the next three nearest are asked. If nobody goes, the report shows on the NGO dashboard so a coordinator can ask again later in the night. |
 | Shelter bed counts go stale | Older counts rank lower. A bed is held when a volunteer accepts, and "It's full" corrects the count for everyone and finds another shelter. |
 | Speech at night is messy | "Mm, they are on my location, um, total one, they are awake but shivering" reaches the volunteer as **1 person · Awake · Shivering**. What wasn't said shows as "How many? Not said", so the volunteer checks. |
@@ -116,13 +123,15 @@ turns red. It is real cloth, drawn in code (`app/.../ui/Cloth.kt`, `web/js/cloth
 
 Everything else is knitted too, like a sweater: every surface is plain stockinette, the lines between things are
 Fair Isle bands, and the bottom of the screen is finished with a ribbed hem (`app/.../ui/Sweater.kt`, `--knit` and
-`--band` in `web/app.css`). Buttons are knitted pieces sewn onto it, each in its own yarn with a ribbed rim like a
-cuff (`embroidered()` in `app/.../ui/Motion.kt`, `.patch` in `web/app.css`). Round controls (profile, back, camera,
+`--band` in `web/app.css`). The knit is faint, so words stay easy to read on a phone at night. Buttons are sewn onto
+it in a solid colour, outlined in the colour of the words so they stand clear of the cloth in either look, with
+nothing knitted on their faces (`embroidered()` in `app/.../ui/Motion.kt`, `.patch` in `web/app.css`). Round controls (profile, back, camera,
 send) are real sweater buttons with a raised rim, and on the blanket counter the - and + are the thread pulled through
 two or four buttonholes (`sweaterButton()`). Cards, such as what Raat understood and the NGO dashboard's, are patch
 pockets: a ribbed opening along the top, sewn on down the sides and along the bottom (`pocket()`, `.card`).
 
-There are two looks, a bottle-green sweater with cream words and a cream sweater with bottle-green words. Raat
+There are two looks, a bottle-green sweater with cream words and a cream sweater with near-black green words; in
+the light one the pink goes deeper and takes white words. Raat
 follows the phone's setting unless one is picked under Look in the profile. Dark is the better one outdoors at
 night. The colours are named by job (the cloth, the pockets, the buttons' yarn, the words), so each look sets them
 once (`ui/theme/Color.kt`, `:root[data-theme=light]` in `web/app.css`); the blanket and the Fair Isle bands are
@@ -160,24 +169,13 @@ Then add the groups that approve volunteers:
 .venv/bin/python ngo.py list
 ```
 
-`./destroy.sh` removes the stack. `.venv/bin/python -m local.live_check` plays a whole report against the
+`./destroy.sh` removes the stack. `.venv/bin/python live_check.py` plays a whole report against the
 deployed stack and deletes what it made.
-
-## Run it without AWS
-
-```
-cd backend && .venv/bin/python -m local.server
-```
-
-The same code runs against a local stand-in for DynamoDB and Step Functions, with rules in place of the AI. It
-prints the web address, an invite code, and coordinator links. Open `http://localhost:8787/?phone=2` and
-`?phone=3` in other tabs to play several phones on one computer. For the Android app, set
-`raat.apiUrl=http://<your computer's Wi-Fi address>:8787` in `local.properties`.
 
 ## Tests
 
 ```
-cd backend && .venv/bin/python -m pytest       # 140 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 146 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 

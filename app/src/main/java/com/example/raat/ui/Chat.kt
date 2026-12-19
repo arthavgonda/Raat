@@ -77,6 +77,7 @@ import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Lichen
+import com.example.raat.ui.theme.OnRani
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Wool
@@ -111,7 +112,7 @@ fun ChatButton(chat: Chat?, job: Boolean, unread: Int, go: ChatActions) {
         Text(if (job) s.chatWithReporter else s.chatWith(chat.volunteer.ifBlank { "?" }), Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium)
         if (unread > 0) Text(
             "$unread", Modifier.sizeIn(minWidth = 24.dp).clip(CircleShape).background(Rani).padding(horizontal = 7.dp, vertical = 1.dp),
-            color = Kohl, style = MaterialTheme.typography.labelLarge,
+            color = OnRani, style = MaterialTheme.typography.labelLarge,
         )
     }
 }
@@ -207,7 +208,7 @@ fun ChatScreen(chat: Chat, job: Boolean, key: String, busy: Boolean, picked: Lis
                         ),
                     )
                     val ready = !busy && (draft.isNotBlank() || picked.isNotEmpty())
-                    Round(Glyph.Send, s.chatSend, if (ready) Rani else Wool, if (ready) Kohl else Pine, ready, 48.dp) {
+                    Round(Glyph.Send, s.chatSend, if (ready) Rani else Wool, if (ready) OnRani else Pine, ready, 48.dp) {
                         go.sendChat(job, draft.trim())
                         draft = ""
                     }
@@ -246,7 +247,7 @@ private fun Tray(picked: List<String>, go: ChatActions) {
 }
 
 @Composable
-private fun Round(icon: ImageVector, label: String, color: Color, onColor: Color, enabled: Boolean, size: Dp = 54.dp, onClick: () -> Unit) {
+internal fun Round(icon: ImageVector, label: String, color: Color, onColor: Color, enabled: Boolean, size: Dp = 54.dp, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
         Modifier.squash(source).size(size).alpha(if (enabled) 1f else .5f).sweaterButton(color)

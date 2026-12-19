@@ -20,7 +20,7 @@ def site():
     for line in (HERE.parent / "local.properties").read_text().splitlines():
         if line.startswith("raat.apiUrl="):
             return line.split("=", 1)[1].strip().rstrip("/")
-    return "http://localhost:8787"
+    sys.exit("No web address yet: run ./deploy.sh first.")
 
 
 def table():

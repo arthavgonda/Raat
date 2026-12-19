@@ -57,6 +57,7 @@ import com.example.raat.Said
 import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Lichen
+import com.example.raat.ui.theme.OnRani
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Moss
@@ -82,15 +83,16 @@ object Glyph {
     val Send = icon("send", "M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z")
     val Close = icon("close", "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z")
     val Photos = icon("photos", "M22,16V4c0,-1.1 -0.9,-2 -2,-2H8c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2zM11,12l2.03,2.71L16,11l4,5H8l3,-4zM2,6v14c0,1.1 0.9,2 2,2h14v-2H4V6H2z")
+    val Group = icon("group", "M16,11c1.66,0 2.99,-1.34 2.99,-3S17.66,5 16,5c-1.66,0 -3,1.34 -3,3s1.34,3 3,3zM8,11c1.66,0 2.99,-1.34 2.99,-3S9.66,5 8,5C6.34,5 5,6.34 5,8s1.34,3 3,3zM8,13c-2.33,0 -7,1.17 -7,3.5V19h14v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5zM16,13c-0.29,0 -0.62,0.02 -0.97,0.05 1.16,0.84 1.97,1.97 1.97,3.45V19h6v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5z")
     val Lock = icon("lock", "M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z")
     val Keyboard = icon("keyboard", "M20,5H4c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2V8zM11,11h2v2h-2v-2zM8,8h2v2H8V8zM8,11h2v2H8v-2zM7,13H5v-2h2v2zM7,10H5V8h2v2zM16,17H8v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2V8h2v2zM19,13h-2v-2h2v2zM19,10h-2V8h2v2z")
 }
 
 /** Content that scrolls when it must, with the actions pinned where a thumb reaches. */
 @Composable
-fun Page(bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Page(bottom: @Composable ColumnScope.() -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+    Column(modifier.fillMaxSize().padding(horizontal = 22.dp)) {
         Column(
             Modifier.weight(1f).fillMaxWidth().fadeBelow(scroll).verticalScroll(scroll).padding(top = 10.dp, bottom = 10.dp),
             Arrangement.spacedBy(8.dp), content = content,
@@ -111,7 +113,7 @@ private fun Modifier.fadeBelow(scroll: ScrollState) =
 @Composable
 fun MainButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    icon: ImageVector? = null, color: Color = Rani, onColor: Color = Kohl,
+    icon: ImageVector? = null, color: Color = Rani, onColor: Color = OnRani,
 ) = Patch(text, onClick, modifier.fillMaxWidth().heightIn(min = 68.dp), enabled, icon, if (enabled) color else Moss, if (enabled) onColor else Lichen, enabled)
 
 @Composable
@@ -127,7 +129,7 @@ private fun Patch(
     val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.squash(source).then(modifier)
-            .embroidered(color, 20.dp, edge(color), if (sewn) onColor.copy(alpha = .5f) else null)
+            .embroidered(color, 20.dp, if (enabled) edge(color) else Seam, if (sewn) onColor.copy(alpha = .5f) else null)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
@@ -151,7 +153,12 @@ fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, col
  * The ridges of a knitted piece's ribbed rim. On plain buttons, a good way towards the words' colour, so the
  * button stands off the cloth in either look; on pink and white ones, a little lighter.
  */
-internal fun edge(fill: Color) = if (fill == Moss || fill == Fir) lerp(fill, Wool, .42f) else lerp(fill, Color.White, .22f)
+/** A button's outline: the words' colour on the plain ones, so they stand clear of the cloth in either look. */
+internal fun edge(fill: Color) = when (fill) {
+    Moss, Fir -> Wool
+    Rani -> lerp(Rani, Color.Black, .22f)
+    else -> lerp(fill, Color.White, .25f)
+}
 
 /** A band of Fair Isle knitting between two things, in place of putting each in a box. */
 @Composable

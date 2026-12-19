@@ -137,44 +137,21 @@ fun Modifier.squash(source: MutableInteractionSource): Modifier {
 }
 
 /**
- * A knitted piece sewn onto the sweater: the same stitches in its own colour, a middle padded up a little,
- * a ribbed rim all the way round as on a cuff, and a running stitch inside that when [stitch] is given.
- * [edge] is the colour of the ribs' ridges. Drawn once per size; pressing only scales it.
+ * A button sewn onto the sweater: a solid [fill] with an outline in [edge], so it stands clear of the knitted
+ * cloth in either look. Nothing knitted on its face, where it would fight the words. [stitch]: a running stitch
+ * inside the edge, on the one thing to do.
  */
 fun Modifier.embroidered(fill: Color, radius: Dp, edge: Color, stitch: Color? = null) = drawWithCache {
     val w = size.width
     val h = size.height
     val r = minOf(radius.toPx(), h / 2, w / 2)
-    val band = 3.2f.dp.toPx()
-    val whole = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r))) }
-    // The rim: ribs standing across a band just inside the edge, ridges in [edge] over darker hollows.
-    val line = Path().apply { addRoundRect(RoundRect(band, band, w - band, h - band, CornerRadius((r - band).coerceAtLeast(0f)))) }
-    val measure = PathMeasure().apply { setPath(line, false) }
-    val ribs = Path()
-    val step = 3.6f.dp.toPx()
-    var d = 0f
-    while (d < measure.length) {
-        val p = measure.getPosition(d)
-        val t = measure.getTangent(d)
-        ribs.moveTo(p.x + t.y * band, p.y - t.x * band)
-        ribs.lineTo(p.x - t.y * band, p.y + t.x * band)
-        d += step
-    }
-    val hollow = lerp(edge, Color.Black, .38f)
-    val knit = knitBrush(this, if (fill.luminance() > .3f) LIGHT_YARN else DARK_YARN)
-    val shade = Brush.verticalGradient(0f to Color.White.copy(alpha = .12f), .42f to Color.Transparent, 1f to Color.Black.copy(alpha = .2f))
-    val lift = Path().apply { addRoundRect(RoundRect(0f, 1.6f.dp.toPx(), w, h + 1.6f.dp.toPx(), CornerRadius(r))) }
-    val i = band * 2 + 3.dp.toPx()
+    val line = 1.6f.dp.toPx()
+    val i = 6.dp.toPx()
     val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.5f.dp.toPx()))
     onDrawBehind {
-        drawPath(lift, Color.Black.copy(alpha = .3f))  // stands a thread's width proud of the cloth
-        drawPath(whole, fill)
-        clipPath(whole) {
-            drawRect(knit)
-            drawRect(shade)
-            drawPath(line, hollow, style = Stroke(band * 2))
-            drawPath(ribs, edge, style = Stroke(2f.dp.toPx()))
-        }
+        drawRoundRect(Color.Black.copy(alpha = .28f), Offset(0f, 2.dp.toPx()), size, CornerRadius(r))  // stands proud of the cloth
+        drawRoundRect(fill, cornerRadius = CornerRadius(r))
+        drawRoundRect(edge, Offset(line / 2, line / 2), Size(w - line, h - line), CornerRadius(r - line / 2), Stroke(line))
         if (stitch != null && h > i * 2.6f) drawRoundRect(
             stitch, Offset(i, i), Size(w - 2 * i, h - 2 * i), CornerRadius((r - i).coerceAtLeast(2f)),
             Stroke(1.5f.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash),

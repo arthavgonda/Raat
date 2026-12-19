@@ -78,6 +78,7 @@ import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Moss
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Pine
+import com.example.raat.ui.theme.OnRani
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Wool
@@ -364,13 +365,13 @@ internal fun Choice(text: String, on: Boolean, modifier: Modifier = Modifier, ic
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.squash(source).embroidered(if (on) Rani else Moss, 18.dp, edge(if (on) Rani else Moss), if (on) Kohl.copy(alpha = .45f) else null)
+        modifier.squash(source).embroidered(if (on) Rani else Moss, 18.dp, edge(if (on) Rani else Moss), if (on) OnRani.copy(alpha = .45f) else null)
             .selectable(on, interactionSource = source, indication = null, role = Role.RadioButton, onClick = pick)
             .heightIn(min = if (icon != null) 92.dp else 56.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(30.dp), if (on) Kohl else Rani)
-        Text(text, color = if (on) Kohl else Wool, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+        if (icon != null) Icon(icon, null, Modifier.size(30.dp), if (on) OnRani else Rani)
+        Text(text, color = if (on) OnRani else Wool, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -421,7 +422,7 @@ private fun PermissionRow(icon: ImageVector, title: String, why: String, on: Boo
                     .clickable(source, null, role = Role.Button, onClick = allow).heightIn(min = 48.dp).widthIn(min = 72.dp)
                     .padding(horizontal = 14.dp),
                 Alignment.Center,
-            ) { Text(s.permAllow, color = Kohl, style = MaterialTheme.typography.labelLarge) }
+            ) { Text(s.permAllow, color = OnRani, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

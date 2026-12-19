@@ -37,16 +37,20 @@ def test_demo_story(make):
     assert s == 200 and b["job"]["shelter"]["id"] == "demo-verified"
     v = w.view(me, rid)
     assert (v["status"], v["volunteerName"]) == ("CLAIMED", "Imran")
+    # Asha never answered, so she is not told someone else went: the request just goes.
     told = w.duty(first)
-    assert told["offer"] is None and told["notice"] == "taken"
-    assert "notice" not in w.duty(first)  # said once
+    assert told["offer"] is None and "notice" not in told
+    # Had she tapped "I'll go" now, she would hear it was taken.
+    assert w.call("POST", f"/jobs/{offer['id']}/accept", {}, first)[1]["error"] == "taken"
     w.call("POST", f"/jobs/{rid}/arrived", {}, second)
     assert w.view(me, rid)["status"] == "ARRIVED"
     w.call("POST", f"/jobs/{rid}/resolve", {"outcome": "SHELTER", "bedsLeft": 7}, second)
     v = w.view(me, rid)
     assert v["status"] == "RESOLVED" and v["pollAfter"] == 0
-    assert codes(v) == ["RECEIVED", "LOOKING", "OFFERED", "ACCEPTED", "ARRIVED", "RESOLVED"]
-    assert v["timeline"][2]["n"] == 2
+    # The reporter hears where things stand, never how many were asked.
+    assert codes(v) == ["RECEIVED", "OFFERED", "ACCEPTED", "ARRIVED", "RESOLVED"]
+    assert "n" not in v["timeline"][1] and "asked" not in v and "wave" not in v
+    assert [e.get("n") for e in store.get("INC", rid)["timeline"] if e["code"] == "OFFERED"] == [2]
     assert store.get("SHELTER", "demo-verified")["beds"] == 7
     assert w.duty(second)["blankets"] == 2 and w.duty(second)["job"] is None
     w.wait(lambda: w.sfn.runs[rid]["status"] == "SUCCEEDED", "workflow to finish")
@@ -199,30 +203,32 @@ def test_nearest_three_are_asked_at_once(w):
         w.offered(v)
     time.sleep(0.3)
     assert w.duty(far)["offer"] is None
-    assert [e.get("n") for e in w.view(me, rid)["timeline"] if e["code"] == "OFFERED"] == [3]
-    # The reporter sees the round, not the people: how many, how many still deciding, and the time left.
+    assert [e.get("n") for e in store.get("INC", rid)["timeline"] if e["code"] == "OFFERED"] == [3]
+    # The reporter is told a volunteer is being found, not how many were asked.
     seen = w.view(me, rid)
-    assert seen["wave"]["size"] == 3 and seen["wave"]["waiting"] == 3 and 0 < seen["wave"]["secondsLeft"] <= seen["wave"]["seconds"]
-    assert not any(k in str(seen["wave"]) for k in ("Asha", "lat", "id"))
+    assert "wave" not in seen and "n" not in next(e for e in seen["timeline"] if e["code"] == "OFFERED")
+    assert "askedTogether" not in w.duty(near[0])["offer"]
     # One no leaves the others asked; the next wave waits until all have said no.
     w.call("POST", f"/jobs/{rid}/decline", {}, near[0])
     assert w.duty(near[1])["offer"] and w.view(me, rid)["status"] == "OFFERED"
-    assert w.view(me, rid)["wave"]["waiting"] == 2
+    assert w.duty(near[2])["offer"]
     w.call("POST", f"/jobs/{rid}/decline", {}, near[1])
     time.sleep(0.3)
     assert w.duty(far)["offer"] is None
     w.call("POST", f"/jobs/{rid}/decline", {}, near[2])
     w.offered(far)
-    assert codes(w.view(me, rid)).count("DECLINED") == 1
+    assert codes(store.get("INC", rid)).count("DECLINED") == 1
+    assert "DECLINED" not in codes(w.view(me, rid)) and codes(w.view(me, rid)).count("OFFERED") == 1
     assert w.call("POST", f"/jobs/{rid}/accept", {}, far)[0] == 200
     assert w.view(me, rid)["etaMin"] >= 1  # the one who is going, not whoever was asked first
-    assert w.view(me, rid)["wave"] is None and w.view(me, rid)["triagedBy"] in ("agent", "rules")
+    assert w.view(me, rid)["triagedBy"] in ("agent", "rules")
 
 
 def test_nobody_available_tells_the_reporter(fast):
     me, rid = fast.report()
     v = fast.wait(lambda: (x := fast.view(me, rid))["status"] == "UNFILLED" and x, "giving up")
-    assert codes(v).count("NOBODY_YET") == len(config.SEARCH_RADIUS_KM)
+    assert codes(store.get("INC", rid)).count("NOBODY_YET") == len(config.SEARCH_RADIUS_KM)
+    assert "NOBODY_YET" not in codes(v) and v["status"] == "UNFILLED"
 
 
 def test_no_show_is_replaced(make):

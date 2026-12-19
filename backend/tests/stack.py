@@ -1,4 +1,4 @@
-"""The whole backend in one process: in-memory AWS from moto, the real handlers
+"""For the tests: the whole backend in one process, with in-memory AWS from moto, the real handlers
 and the real state machine. Costs nothing and needs no credentials."""
 import hashlib
 import json
@@ -25,7 +25,7 @@ from moto import mock_aws  # noqa: E402
 
 from raat import api, config, store, worker  # noqa: E402
 
-from . import asl  # noqa: E402
+import asl  # noqa: E402
 
 _real_client = boto3.client
 _real_call = botocore.client.BaseClient._make_api_call
@@ -55,7 +55,7 @@ class FakeTranscribe:
 
 
 class LocalS3:
-    """moto's S3, with audio links that point at the local server."""
+    """moto's S3, with audio links the tests can read."""
 
     def __init__(self, stack):
         self.stack, self.real = stack, _real_client("s3")

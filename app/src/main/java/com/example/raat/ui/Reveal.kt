@@ -50,7 +50,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.raat.LocalStrings
 import com.example.raat.ReportView
-import com.example.raat.Wave
 import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Lichen
@@ -201,64 +200,3 @@ private fun Reading(text: String) {
     }
 }
 
-/**
- * The volunteers being asked right now, as balls of yarn racing a clock: each ring runs down with the
- * time they have; a no fades out; the one who says yes lights up. Never who they are or where.
- */
-@Composable
-fun Race(r: ReportView) {
-    val s = LocalStrings.current
-    val type = MaterialTheme.typography
-    val clock = LocalNow.current
-    // Kept after the round ends, so the one who said yes lights up among those asked with them.
-    val kept = remember(r.id) { arrayOfNulls<Wave>(1) }
-    r.wave?.let { kept[0] = it }
-    val yes = r.status == "CLAIMED"
-    val w = r.wave ?: kept[0]?.takeIf { yes }
-    if (r.status != "OFFERED" && !yes || r.status == "OFFERED" && w == null) return
-    var now by remember { mutableLongStateOf(clock()) }
-    LaunchedEffect(w, yes) { while (!yes) { now = clock(); delay(100) } }
-    val count = (w?.size ?: 1).coerceIn(1, 5)
-    val left = if (w == null || yes) 0f else ((w.endsAt - now).coerceAtLeast(0) / (w.seconds * 1000f)).coerceIn(0f, 1f)
-    val glow by rememberInfiniteTransition(label = "yes").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "yes")
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        repeat(count) { i ->
-            val winner = yes && i == 0
-            val out = if (yes) !winner else i >= (w?.waiting ?: 0)
-            val gone by animateFloatAsState(if (out) 1f else 0f, tween(700), label = "no")
-            val lit by animateFloatAsState(if (winner) 1f else 0f, spring(.5f, 200f), label = "lit")
-            Box(
-                Modifier.size(58.dp).drawBehind {
-                    val sw = 4.dp.toPx()
-                    val box = Size(size.width - sw, size.height - sw)
-                    if (lit > 0f) drawCircle(Haldi.copy(alpha = .4f * (1 - glow) * lit), size.width / 2 * (1f + .5f * glow))
-                    drawArc(Seam.copy(alpha = 1 - .6f * gone), 0f, 360f, false, Offset(sw / 2, sw / 2), box, style = Stroke(sw))
-                    val sweep = if (winner) 360f * lit else if (out) 0f else 360f * left
-                    val ink = if (winner) Haldi else if (left < .25f) Haldi else Rani
-                    drawArc(ink, -90f, -sweep, false, Offset(sw / 2, sw / 2), box, style = Stroke(sw, cap = StrokeCap.Round))
-                },
-                Alignment.Center,
-            ) {
-                YarnBall(
-                    40.dp,
-                    Modifier.graphicsLayer {
-                        alpha = 1f - .75f * gone
-                        scaleX = 1f - .35f * gone + .12f * lit
-                        scaleY = scaleX
-                    },
-                    spin = if (out) 0f else if (winner) 1.6f else .7f,
-                )
-            }
-        }
-        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            if (yes) Text(s.saidYes(r.volunteerName.ifBlank { "?" }), color = Haldi, style = type.titleMedium)
-            else if (w != null) {
-                Text(s.deciding(w.waiting, w.size - w.waiting), color = Wool, style = type.titleMedium)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Rolling(((w.endsAt - now).coerceAtLeast(0) / 1000).toInt(), type.headlineMedium, color = if (left < .25f) Haldi else Rani)
-                    Text(s.seconds, Modifier.padding(start = 5.dp, bottom = 4.dp), color = Lichen, style = type.bodyMedium)
-                }
-            }
-        }
-    }
-}

@@ -297,7 +297,7 @@ fun RaatScreen(
                             val key = chatKey(volunteering, (if (volunteering) s.duty.job?.id else s.report?.id).orEmpty())
                             ChatScreen(c, volunteering, key, s.busy, s.chatPicked, go)
                         }
-                        At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go, it.chat?.unread(s.chatSeen[chatKey(true, it.id)]) ?: 0) }
+                        At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go, it.chat?.unread(s.chatSeen[chatKey(true, it.id)]) ?: 0, s.duty.blankets) }
                         At.DUTY -> DutyScreen(s.duty, s.busy, go, s.memberOrg)
                         At.FAILED -> (s.draft as? Draft.Failed)?.let { FailedScreen(it.why, go) }
                         At.EMERGENCY -> s.report?.let { EmergencyScreen(it, s.busy, go) }
@@ -315,8 +315,10 @@ fun RaatScreen(
             NewStepsSheet(state, perms, state.busy, go) { later = true; go.finishSetup() }
         }
         AnimatedVisibility(profileOpen, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
-            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }, go::setLook) { profileOpen = false }
+            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }, go::setLook, { go.openNgo(true) }) { profileOpen = false }
         }
+        // Over everything but an incoming request, which always comes first.
+        if (state.ngoOpen && here != At.OFFER) NgoPage(state.lang, Look.dark, state.ngo, locationOn, go::ngoRegistered) { go.openNgo(false) }
     } }
 }
 
