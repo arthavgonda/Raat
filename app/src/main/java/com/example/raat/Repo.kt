@@ -1,6 +1,7 @@
 package com.example.raat
 
 import android.content.Context
+import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,10 @@ data class State(
     val chatOpen: Boolean = false,
     /** The newest message read in each chat, by [chatKey]. */
     val chatSeen: Map<String, String> = emptyMap(),
+    /** Photos chosen for the chat, as content URIs, waiting for Send. Four at most. */
+    val chatPicked: List<String> = emptyList(),
+    /** "light", "dark", or "" for whatever the phone is set to. */
+    val look: String = "",
 )
 
 /** Which chat: this phone's job, or its report. */
@@ -92,6 +97,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             report = prefs.getString("report", null)?.let { ReportView(it, "RECEIVED") },
             weave = prefs.getString("weave", "")!!.split(",").mapNotNull { it.toFloatOrNull() },
             travel = prefs.getString("travel", "")!!,
+            look = prefs.getString("look", "")!!,
             onboarded = prefs.getInt("onboarded", 0),
             // Anyone who has used the app before is past the first screen.
             welcomed = prefs.getBoolean("welcomed", false) || prefs.contains("token") || prefs.contains("volunteer"),
@@ -313,15 +319,36 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         state.update { it.copy(chatSeen = kept) }
     }
 
-    /** Words, or a photo as a JPEG in base64, to the other side of the job or the report. */
-    fun sendChat(job: Boolean, text: String, photo: String? = null) = act {
-        if (job) {
-            val id = state.value.duty.job?.id ?: return@act
-            setJob(api.post("/jobs/$id/chat", "text" to text, "photo" to photo).getJSONObject("job").let(::parseJob))
-        } else {
-            val id = state.value.report?.id ?: return@act
-            setReport(parseReport(api.post("/reports/$id/chat", "text" to text, "photo" to photo)))
+    /** Adds photos chosen in the picker to those waiting for Send, up to four. */
+    fun pickChat(uris: List<String>) = state.update { it.copy(chatPicked = (it.chatPicked + uris).distinct().take(4)) }
+    fun unpickChat(uri: String) = state.update { it.copy(chatPicked = it.chatPicked - uri) }
+
+    /**
+     * Words, and the photos waiting, to the other side of the job or the report: one message a photo, each
+     * made small first, the words going with the first.
+     */
+    fun sendChat(job: Boolean, text: String) = act {
+        val uris = state.value.chatPicked
+        state.update { it.copy(chatPicked = emptyList()) }
+        val photos = withContext(Dispatchers.Default) { uris.mapNotNull { smallJpeg(context, Uri.parse(it)) } }
+        if (photos.size < uris.size) state.update { it.copy(notice = Notice.BAD_PHOTO) }
+        if (photos.isEmpty() && text.isBlank()) return@act
+        val bodies = if (photos.isEmpty()) listOf(text to null) else photos.mapIndexed { i, p -> (if (i == 0) text else "") to p }
+        for ((words, photo) in bodies) {
+            if (job) {
+                val id = state.value.duty.job?.id ?: return@act
+                setJob(api.post("/jobs/$id/chat", "text" to words, "photo" to photo).getJSONObject("job").let(::parseJob))
+            } else {
+                val id = state.value.report?.id ?: return@act
+                setReport(parseReport(api.post("/reports/$id/chat", "text" to words, "photo" to photo)))
+            }
         }
+    }
+
+    /** "light", "dark", or "" to follow the phone. */
+    fun setLook(look: String) {
+        prefs.edit().putString("look", look).apply()
+        state.update { it.copy(look = look) }
     }
 
     /** A message from the other side that came while the app was closed, to tell them about. */

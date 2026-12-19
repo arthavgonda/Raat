@@ -75,6 +75,8 @@ import com.example.raat.minutesLeft
 import com.example.raat.stringsFor
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
+import com.example.raat.ui.theme.Sun
+import com.example.raat.ui.theme.Look
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Pine
 import com.example.raat.ui.theme.Rani
@@ -88,6 +90,8 @@ interface Actions : ReportActions, VolunteerActions {
     fun welcomed(volunteer: Boolean) {}
     fun allowMic() {}
     fun dismissNotice() {}
+    /** "light", "dark", or "" to follow the phone. */
+    fun setLook(look: String) {}
     override fun call112() {}
 }
 
@@ -137,7 +141,7 @@ private fun scene(at: At, s: State, typing: Boolean): Scene = when (at) {
     }
     At.JOB -> Scene(Pattern.of(s.duty.job!!.id), visible = .36f)
     At.FIRST, At.SETUP, At.PENDING -> Scene(Pattern.House, visible = .36f)
-    At.CHAT -> Scene(Pattern.House, visible = .2f)
+    At.CHAT -> Scene(Pattern.House, visible = 0f)
     At.DUTY -> Scene(Pattern.House, dye = if (s.duty.onDuty) 1f else 0f, wind = if (s.duty.onDuty) 1f else .35f)
 }
 
@@ -162,9 +166,9 @@ private fun mapState(at: At, s: State, place: Place?, typing: Boolean, t: String
                 there -> t.mapThere
                 else -> t.mapHere
             }
-            // When help is there, warmth spreads from the spot and the night turns to dawn.
+            // When help is there, warmth spreads from the spot.
             JSONObject().put("spot", pt(r.lat, r.lng, label).put("asking", asking))
-                .putOpt("warm", if (there) pt(r.lat, r.lng) else null).put("dawn", there)
+                .putOpt("warm", if (there) pt(r.lat, r.lng) else null)
         }
         At.DUTY -> if (s.duty.onDuty && place != null) JSONObject().put("me", me).put("reach", pt(place.lat, place.lng).put("km", s.duty.reachKm)) else null
         At.OFFER -> s.duty.offer?.area?.let { a ->
@@ -174,7 +178,7 @@ private fun mapState(at: At, s: State, place: Place?, typing: Boolean, t: String
             val there = j.status == "ARRIVED"
             // The volunteer is the ball the route unrolls from.
             JSONObject().putOpt("me", me?.put("ball", true)).put("spot", pt(j.lat, j.lng, t.mapPerson))
-                .putOpt("warm", if (there) pt(j.lat, j.lng) else null).put("dawn", there)
+                .putOpt("warm", if (there) pt(j.lat, j.lng) else null)
                 .putOpt("shelter", j.shelter?.let { sh -> pt(sh.lat, sh.lng, if (s.lang == Lang.HI) sh.nameHi else sh.name) })
                 .putOpt("route", j.route.takeIf { it.size > 1 }?.let { r -> JSONArray(r.map { JSONArray(it) }) })
                 .put("showLine", me != null)
@@ -260,18 +264,20 @@ fun RaatScreen(
     Surface(color = ground, contentColor = Wool) { Box(Modifier.knitted()) {
         // Kept once loaded, and hidden off the map screens, so going back to one is instant.
         if (mapUsed) MapLayer(
-            (mapAt ?: JSONObject()).put("top", status.value + if (landed) blanketHeight.value * LANDED + 10 else 56f).put("bottom", 22).toString(), mapped,
+            // A night map in the dark look, a day map in the light one.
+            (mapAt ?: JSONObject()).put("light", !Look.dark).put("top", status.value + if (landed) blanketHeight.value * LANDED + 10 else 56f).put("bottom", 22).toString(), mapped,
             Modifier.fillMaxWidth().height(mapHeight),
         ) { mapFailed = true }
         BlanketHost(scene, change) { blanket ->
             SideEffect { blanketHeight = blanket.height }
             val clear by animateDpAsState(
-                if (mapped) mapHeight - status - 22.dp else max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear",
+                if (here == At.CHAT) 0.dp else if (mapped) mapHeight - status - 22.dp else max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear",
             )
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 // Both sides named, the one you are on lit. Hidden while one thing needs all the attention.
                 val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST && here != At.CHAT
-                Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, initialOf(state), { profileOpen = true }.takeIf { switching }) }
+                // The chat has a bar of its own, saying who it is with.
+                if (here != At.CHAT) Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, initialOf(state), { profileOpen = true }.takeIf { switching }) }
                 // Over the map's lower edge, like a sheet.
                 Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground).knitted()
                     .drawBehind { knitEdge() }.padding(top = 38.dp) else Modifier)) {
@@ -289,7 +295,7 @@ fun RaatScreen(
                         At.PENDING -> PendingScreen(s.pending, go)
                         At.CHAT -> chatFor(s, volunteering)?.let { c ->
                             val key = chatKey(volunteering, (if (volunteering) s.duty.job?.id else s.report?.id).orEmpty())
-                            ChatScreen(c, volunteering, key, s.busy, go)
+                            ChatScreen(c, volunteering, key, s.busy, s.chatPicked, go)
                         }
                         At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go, it.chat?.unread(s.chatSeen[chatKey(true, it.id)]) ?: 0) }
                         At.DUTY -> DutyScreen(s.duty, s.busy, go, s.memberOrg)
@@ -309,7 +315,7 @@ fun RaatScreen(
             NewStepsSheet(state, perms, state.busy, go) { later = true; go.finishSetup() }
         }
         AnimatedVisibility(profileOpen, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
-            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }) { profileOpen = false }
+            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }, go::setLook) { profileOpen = false }
         }
     } }
 }
@@ -353,7 +359,7 @@ private fun NoticeBar(n: Notice, dismiss: () -> Unit) {
     Text(
         text,
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Haldi).clickable(onClick = dismiss).padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(Sun).clickable(onClick = dismiss).padding(horizontal = 16.dp, vertical = 12.dp),
         color = Kohl, style = MaterialTheme.typography.titleMedium,
     )
 }

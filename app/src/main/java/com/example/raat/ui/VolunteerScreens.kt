@@ -63,6 +63,7 @@ import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Madder
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
+import com.example.raat.ui.theme.Sun
 import com.example.raat.ui.theme.Wool
 import kotlinx.coroutines.delay
 
@@ -257,11 +258,11 @@ fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions, tied: Boolean = t
 
 @Composable
 private fun Tag(urgency: String) {
-    val color = if (urgency == "critical") Haldi else if (urgency == "high") Rani else Wool
+    val color = if (urgency == "critical") Sun else if (urgency == "high") Rani else Wool
     Text(
         LocalStrings.current.urgency(urgency),
         Modifier.clip(RoundedCornerShape(8.dp)).background(color).padding(horizontal = 10.dp, vertical = 2.dp),
-        color = Kohl, style = MaterialTheme.typography.labelMedium,
+        color = if (color == Wool) Pine else Kohl, style = MaterialTheme.typography.labelMedium,
     )
 }
 

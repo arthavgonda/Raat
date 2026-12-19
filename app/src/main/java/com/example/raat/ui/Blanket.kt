@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.raat.ui.theme.Kohl
-import com.example.raat.ui.theme.Rani
+import com.example.raat.ui.theme.YarnRani as Rani
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.min

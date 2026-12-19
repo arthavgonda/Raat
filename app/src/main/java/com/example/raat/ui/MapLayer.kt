@@ -22,7 +22,7 @@ import com.example.raat.ui.theme.Pine
 
 /**
  * The map behind the report, duty, request and job screens: Raat's own map page (web/map.html, served
- * with the web app) in a WebView, so the Android and web maps are one. Mapbox draws it at night, tilted,
+ * with the web app) in a WebView, so the Android and web maps are one. Mapbox draws it at night (by day in the light look), tilted,
  * with buildings in 3D; a volunteer's streets come from Amazon Location through Raat's API.
  *
  * It stays loaded between screens and is hidden, not removed, so going back to a map is instant.
@@ -67,7 +67,7 @@ fun MapLayer(state: String, shown: Boolean, modifier: Modifier, failed: () -> Un
                     }
                 }
                 // "v": a phone that kept an old copy of the page for a day asks for this one.
-                loadUrl(BuildConfig.API_URL.trimEnd('/') + "/web/map.html?v=2")
+                loadUrl(BuildConfig.API_URL.trimEnd('/') + "/web/map.html?v=3")
             }
         },
         modifier = modifier,

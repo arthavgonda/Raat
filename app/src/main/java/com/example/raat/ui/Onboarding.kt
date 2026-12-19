@@ -75,6 +75,7 @@ import com.example.raat.State
 import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
+import com.example.raat.ui.theme.Moss
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Pine
 import com.example.raat.ui.theme.Rani
@@ -363,7 +364,7 @@ internal fun Choice(text: String, on: Boolean, modifier: Modifier = Modifier, ic
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.squash(source).embroidered(if (on) Rani else Fir, 18.dp, edge(if (on) Rani else Fir), if (on) Kohl.copy(alpha = .45f) else null)
+        modifier.squash(source).embroidered(if (on) Rani else Moss, 18.dp, edge(if (on) Rani else Moss), if (on) Kohl.copy(alpha = .45f) else null)
             .selectable(on, interactionSource = source, indication = null, role = Role.RadioButton, onClick = pick)
             .heightIn(min = if (icon != null) 92.dp else 56.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,

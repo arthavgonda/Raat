@@ -24,7 +24,8 @@ with it. If it sounds like a medical emergency (not waking up, not breathing, bl
 helped. The map shows where help is coming, never where the volunteer is.
 After sending, they can leave their number so the volunteer can call if they can't find the person.
 Once a volunteer says yes, the two can also write to each other in an anonymous chat and send photos of the spot,
-with no number shown on either side.
+with no number shown on either side. It looks like any messaging app: who it is with along the top, the thread,
+and a box at the bottom. Up to four photos wait above the box, each with a cross to take it out, until Send.
 
 **A volunteer.** They go on duty with the number of blankets they carry. When someone near them needs help,
 the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers
@@ -104,8 +105,8 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 ## Design
 
 The report, duty, request and job screens open on a map, as a ride app does: a pin where help comes, a circle
-for how far a volunteer may be asked, a rough area before they say yes, and the route after. It is the night
-style of Mapbox, tilted with buildings in 3D. The Android app shows the same map page as the web app
+for how far a volunteer may be asked, a rough area before they say yes, and the route after. It is Mapbox, tilted
+with buildings in 3D, at night in the dark look and by day in the light one. The Android app shows the same map page as the web app
 (`web/map.html`), so there is one map to maintain. If the map cannot load, the blanket takes its place.
 
 A knitted blanket hangs behind the other screens and shows what is happening. Speaking a report knits it, one row a
@@ -120,6 +121,12 @@ cuff (`embroidered()` in `app/.../ui/Motion.kt`, `.patch` in `web/app.css`). Rou
 send) are real sweater buttons with a raised rim, and on the blanket counter the - and + are the thread pulled through
 two or four buttonholes (`sweaterButton()`). Cards, such as what Raat understood and the NGO dashboard's, are patch
 pockets: a ribbed opening along the top, sewn on down the sides and along the bottom (`pocket()`, `.card`).
+
+There are two looks, a bottle-green sweater with cream words and a cream sweater with bottle-green words. Raat
+follows the phone's setting unless one is picked under Look in the profile. Dark is the better one outdoors at
+night. The colours are named by job (the cloth, the pockets, the buttons' yarn, the words), so each look sets them
+once (`ui/theme/Color.kt`, `:root[data-theme=light]` in `web/app.css`); the blanket and the Fair Isle bands are
+drawings, and keep their yarns in both.
 
 There is no Report/Volunteer switch on the screen, since most people only ever do one of them. A volunteer opens on
 their own side; the round profile button at the top is the way to report someone, to volunteer, or to an NGO's

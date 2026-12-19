@@ -161,7 +161,7 @@ fun Modifier.embroidered(fill: Color, radius: Dp, edge: Color, stitch: Color? = 
         d += step
     }
     val hollow = lerp(edge, Color.Black, .38f)
-    val knit = knitBrush(this, light = fill.luminance() > .3f)
+    val knit = knitBrush(this, if (fill.luminance() > .3f) LIGHT_YARN else DARK_YARN)
     val shade = Brush.verticalGradient(0f to Color.White.copy(alpha = .12f), .42f to Color.Transparent, 1f to Color.Black.copy(alpha = .2f))
     val lift = Path().apply { addRoundRect(RoundRect(0f, 1.6f.dp.toPx(), w, h + 1.6f.dp.toPx(), CornerRadius(r))) }
     val i = band * 2 + 3.dp.toPx()

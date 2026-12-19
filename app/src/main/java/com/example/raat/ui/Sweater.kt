@@ -66,6 +66,12 @@ import com.example.raat.State
 import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
+import com.example.raat.ui.theme.Lichen
+import com.example.raat.ui.theme.Moss
+import com.example.raat.ui.theme.YarnWool
+import com.example.raat.ui.theme.YarnRani
+import com.example.raat.ui.theme.YarnHaldi
+import com.example.raat.ui.theme.Look
 import com.example.raat.ui.theme.Pine
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Wool
@@ -95,17 +101,23 @@ private fun tile(w: Int, h: Int, density: Density, draw: DrawScope.() -> Unit): 
     return bitmap
 }
 
-private val knits = HashMap<Pair<Float, Boolean>, ShaderBrush>()
+private val knits = HashMap<Pair<Float, Int>, ShaderBrush>()
 private val bands = HashMap<Float, ShaderBrush>()
 
-/**
- * Plain stockinette, laid over whatever colour is under it. Stitches 12 by 10 dp, as on the web; [light]
- * yarn (pink, cream) gets gentler shadows, as `--knit-light-img` does.
- */
-internal fun knitBrush(d: Density, light: Boolean = false) = knits.getOrPut(d.density to light) {
+/** Stitches for dark yarn, for light yarn such as pink or cream (`--knit-light-img`), and for the cream cloth. */
+internal const val DARK_YARN = 0
+internal const val LIGHT_YARN = 1
+internal const val CREAM_CLOTH = 2
+
+/** Plain stockinette, laid over whatever colour is under it. Stitches 12 by 10 dp, as on the web. */
+internal fun knitBrush(d: Density, kind: Int = DARK_YARN) = knits.getOrPut(d.density to kind) {
     val w = (12 * d.density).roundToInt()
     val h = (10 * d.density).roundToInt()
-    val (base, shine, line) = if (light) Triple(.03f, .12f, .17f) else Triple(.16f, .07f, .34f)
+    val (base, shine, line) = when (kind) {
+        LIGHT_YARN -> Triple(.03f, .12f, .17f)
+        CREAM_CLOTH -> Triple(.05f, .3f, .2f)
+        else -> Triple(.16f, .07f, .34f)
+    }
     ShaderBrush(ImageShader(tile(w, h, d) {
         drawRect(Color.Black.copy(alpha = base))
         for (dy in listOf(-h, 0, h)) stitch(0f, dy.toFloat(), w.toFloat(), h.toFloat(), Color.White.copy(alpha = shine), Color.Black.copy(alpha = line), .7f * d.density, .22f)
@@ -113,11 +125,11 @@ internal fun knitBrush(d: Density, light: Boolean = false) = knits.getOrPut(d.de
 }
 
 /** Every surface is knitted: the stitches over the background already drawn. */
-fun Modifier.knitted() = drawBehind { drawRect(knitBrush(this)) }
+fun Modifier.knitted() = drawBehind { drawRect(knitBrush(this, if (Look.dark) DARK_YARN else CREAM_CLOTH)) }
 
 /** A Fair Isle motif, six stitches by three rows: a haldi diamond round a rani heart, then a wool cross. */
 private val MOTIF = listOf(". H . . W .", "H R H W . W", ". H . . W .").map { it.split(" ") }
-private val YARN = mapOf("." to Color(0xFF082B22), "H" to Haldi, "R" to Rani, "W" to Wool)
+private val YARN = mapOf("." to Color(0xFF082B22), "H" to YarnHaldi, "R" to YarnRani, "W" to YarnWool)
 private const val BAND_ROWS = 5
 
 private fun bandBrush(d: Density) = bands.getOrPut(d.density) {
@@ -152,7 +164,7 @@ fun Modifier.pocket(fill: Color = Fir, thread: Color = Wool.copy(alpha = .55f)) 
         addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(8.dp.toPx()), CornerRadius(8.dp.toPx()), CornerRadius(22.dp.toPx()), CornerRadius(22.dp.toPx())))
     }
     val lift = Path().apply { addPath(shape, Offset(0f, 2.dp.toPx())) }
-    val knit = knitBrush(this)
+    val knit = knitBrush(this, if (Look.dark) DARK_YARN else CREAM_CLOTH)
     val ridge = lerp(fill, Wool, .26f)
     val hollow = lerp(fill, Color.Black, .22f)
     val inside = Brush.verticalGradient(0f to Color.Black.copy(alpha = .42f), 1f to Color.Transparent, startY = welt, endY = welt + 7.dp.toPx())
@@ -243,7 +255,7 @@ fun initialOf(s: State) = s.duty.name.trim().takeIf { s.joined && it.isNotEmpty(
  * screen: most people only ever do one of the two.
  */
 @Composable
-fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, close: () -> Unit) {
+fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, setLook: (String) -> Unit = {}, close: () -> Unit) {
     val str = LocalStrings.current
     val type = MaterialTheme.typography
     val uri = LocalUriHandler.current
@@ -280,6 +292,13 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, clo
                     modeIcon.getValue("bike"), if (s.joined) str.meVolunteering else str.firstVolunteer,
                     if (s.joined) str.meVolunteeringSub else str.meJoinSub, volunteering,
                 ) { choose(true) }
+                // Dark, light, or as the phone is set (the default). Dark is the better one outdoors at night.
+                Text(str.look.uppercase(), Modifier.padding(top = 6.dp), color = Lichen, style = type.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((k, label) in listOf("" to str.lookAuto, "light" to str.lookLight, "dark" to str.lookDark)) {
+                        Choice(label, s.look == k, Modifier.weight(1f).heightIn(min = 48.dp)) { setLook(k) }
+                    }
+                }
                 LinkButton(str.registerNgo, { close(); uri.openUri(BuildConfig.API_URL + "/?ngo=new") }, Modifier.align(Alignment.CenterHorizontally))
             }
             LinkButton(str.close, close, Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
@@ -293,7 +312,7 @@ private fun MenuRow(icon: ImageVector, title: String, sub: String, here: Boolean
     val ink = if (here) Kohl else Wool
     Row(
         Modifier.squash(source).fillMaxWidth().heightIn(min = 72.dp)
-            .embroidered(if (here) Rani else Fir, 20.dp, edge(if (here) Rani else Fir), if (here) Kohl.copy(alpha = .45f) else null)
+            .embroidered(if (here) Rani else Moss, 20.dp, edge(if (here) Rani else Moss), if (here) Kohl.copy(alpha = .45f) else null)
             .clickable(source, null, role = Role.Button, onClick = pick).padding(horizontal = 20.dp, vertical = 12.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {

@@ -10,13 +10,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.example.raat.WEAVE_ROWS
-import com.example.raat.ui.theme.Haldi
+import com.example.raat.ui.theme.YarnHaldi as Haldi
 import com.example.raat.ui.theme.Madder
-import com.example.raat.ui.theme.Pine
-import com.example.raat.ui.theme.Rani
+import com.example.raat.ui.theme.YarnPine as Pine
+import com.example.raat.ui.theme.YarnRani as Rani
 import com.example.raat.ui.theme.Sky
 import com.example.raat.ui.theme.Tangerine
-import com.example.raat.ui.theme.Wool
+import com.example.raat.ui.theme.YarnWool as Wool
 import kotlin.math.abs
 import kotlin.random.Random
 

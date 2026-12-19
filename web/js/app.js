@@ -42,6 +42,9 @@ const ICONS = {
   chat: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z",
   camera: "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z",
   send: "M2.01 21 23 12 2.01 3 2 10l15 2-15 2z",
+  close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  photos: "M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z",
+  lock: "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z",
   share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A3 3 0 1 0 6 15c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z",
 };
 function icon(name, size = 22) {
@@ -475,53 +478,89 @@ const screens = {
 
   /**
    * The anonymous chat between the volunteer on the job and whoever reported the person: words and photos,
-   * never a number. Photos are made smaller here and leave as plain JPEGs, with nothing but the picture.
+   * never a number. Laid out like a messaging app. Up to four photos wait above the box until Send, each made
+   * smaller here and sent as a plain JPEG with nothing but the picture.
    */
   chat() {
-    const list = h("ol", { className: "chat" }), start = note(""), closed = note(t.chatClosed, "warn");
+    const MAX = 4, volunteerSide = S.tab === "volunteer";
+    const list = h("ol", { className: "chat" }), closed = note(t.chatClosed, "warn");
+    const empty = h("div", { className: "chat-empty" }, icon("chat", 40), h("p", {}));
+    const avatar = h("span", { className: "label light me", "aria-hidden": "true" }), name = h("b", {});
+    const bar = h("div", { className: "chat-bar" },
+      h("button", { type: "button", className: "round", "aria-label": t.back, onclick: () => core.openChat(false) }, icon("back", 24)),
+      avatar, h("div", { className: "who" }, name, h("small", {}, icon("lock", 15), t.chatAnon)));
+    let picked = [];  // { url, data: Promise of base64 }
+    const tray = h("div", { className: "tray" });
+    const showTray = () => {
+      tray.replaceChildren(...picked.map((p, i) => h("figure", {}, h("img", { src: p.url, alt: "" }),
+        h("button", { type: "button", "aria-label": t.chatRemove, onclick: () => { URL.revokeObjectURL(p.url); picked.splice(i, 1); showTray(); ready(); } }, icon("close", 16)))),
+        picked.length ? h("span", { className: "count" }, t.chatPicked(picked.length)) : "");
+      hide(tray, !picked.length);
+    };
+    const ready = () => { send.disabled = S.busy || !input.value.trim() && !picked.length; add.disabled = S.busy || picked.length >= MAX; };
     const input = h("textarea", { rows: 1, maxLength: 500, placeholder: t.chatHint, "aria-label": t.chatHint,
-      oninput: () => { input.style.height = "auto"; input.style.height = Math.min(120, input.scrollHeight) + "px"; send.disabled = S.busy || !input.value.trim(); },
-      onkeydown: e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send.click(); } } });
-    const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
-      const f = file.files[0];
+      oninput: () => { input.style.height = "auto"; input.style.height = Math.min(120, input.scrollHeight) + "px"; ready(); },
+      onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(hover: hover)").matches) { e.preventDefault(); send.click(); } } });
+    const file = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: () => {
+      for (const f of [...file.files].slice(0, MAX - picked.length)) picked.push({ url: URL.createObjectURL(f), data: shrink(f).catch(() => null) });
       file.value = "";
-      if (f) core.sendChat("", await shrink(f).catch(() => null));
+      showTray();
+      ready();
     } });
-    const photo = h("button", { type: "button", className: "patch quiet round", "aria-label": t.chatPhoto, onclick: () => file.click() }, icon("camera"));
-    const send = h("button", { type: "button", className: "patch main round", "aria-label": t.chatSend, disabled: true,
-      onclick: async () => { const v = input.value.trim(); if (!v) return; input.value = ""; input.style.height = "auto"; await core.sendChat(v); } }, icon("send"));
-    const compose = h("div", { className: "compose" }, photo, input, send, file);
+    const add = h("button", { type: "button", className: "patch quiet round", "aria-label": t.chatPhotos, onclick: () => file.click() }, icon("photos"));
+    const send = h("button", { type: "button", className: "patch main round", "aria-label": t.chatSend, disabled: true, onclick: async () => {
+      const words = input.value.trim(), going = picked;
+      if (!words && !going.length) return;
+      input.value = "";
+      input.style.height = "auto";
+      picked = [];
+      showTray();
+      ready();
+      const photos = (await Promise.all(going.map(p => p.data))).filter(Boolean);
+      going.forEach(p => URL.revokeObjectURL(p.url));
+      if (words || photos.length) await core.sendChat(words, photos);
+    } }, icon("send"));
+    const compose = h("div", { className: "compose" }, add, input, send, file);
+    hide(tray, true);
     const shown = new Map();
+    let last = null;
     const scroller = () => list.closest(".top");
+    const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
     return {
-      top: [h("button", { type: "button", className: "link small back", onclick: () => core.openChat(false) }, "\u2190 " + t.back),
-        rising(t.chatTitle, "mid"), note(t.chatNote), start, list],
-      bottom: [closed, compose],
+      head: [bar],
+      top: [h("p", { className: "chat-privacy" }, t.chatNote), empty, list],
+      bottom: [closed, tray, compose],
       update() {
         const c = core.thread();
         if (!c) return;
-        const volunteerSide = S.tab === "volunteer";
-        text(start, volunteerSide ? t.chatStartVolunteer : t.chatStartReporter(c.volunteer || "?"));
-        hide(start, c.messages.length > 0);
-        const near = scroller() && scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight < 80;
+        const them = volunteerSide ? t.chatReporter : c.volunteer || "?";
+        text(name, them);
+        avatar.replaceChildren(volunteerSide ? icon("person", 24) : them.trim()[0]?.toUpperCase() ?? "?");
+        text(empty.lastChild, volunteerSide ? t.chatStartVolunteer : t.chatStartReporter(c.volunteer || "?"));
+        hide(empty, c.messages.length > 0);
+        const box = scroller(), near = box && box.scrollHeight - box.scrollTop - box.clientHeight < 120;
         let added = false;
         for (const m of c.messages) {
           if (shown.has(m.id)) continue;
-          const who = m.mine ? "" : m.who === "volunteer" ? c.volunteer : t.chatReporter;
-          const li = h("li", { className: m.mine ? "mine" : "theirs" }, !m.mine && h("span", { className: "who" }, who),
-            m.photo && h("img", { src: m.photo, alt: "", loading: "lazy", onload: () => near && scroller()?.scrollTo(0, 1e9) }),
+          // Messages from the same side within a few minutes sit together, with the name only on the first.
+          const cont = last && last.mine === m.mine && m.at - last.at < 300;
+          const li = h("li", { className: (m.mine ? "mine" : "theirs") + (cont ? " cont" : "") },
+            !m.mine && !cont && h("span", { className: "who" }, volunteerSide ? t.chatReporter : c.volunteer),
+            m.photo && h("a", { className: "pic", href: m.photo, target: "_blank", rel: "noopener" },
+              h("img", { src: m.photo, alt: "", loading: "lazy", onload: () => near && scroller()?.scrollTo(0, 1e9) })),
             m.text && h("p", {}, m.text),
-            h("time", {}, new Date(m.at * 1000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })));
+            h("time", {}, clock.format(new Date(m.at * 1000))));
           shown.set(m.id, li);
           list.append(li);
+          last = m;
           added = true;
         }
         if (added && (near || shown.size === c.messages.length)) requestAnimationFrame(() => scroller()?.scrollTo(0, 1e9));
         if (c.messages.length) core.remember("read." + threadKey(), c.messages.at(-1).id);
         hide(closed, c.open);
         hide(compose, !c.open);
-        photo.disabled = S.busy;
-        send.disabled = S.busy || !input.value.trim();
+        hide(tray, !c.open || !picked.length);
+        ready();
       },
     };
   },
@@ -1186,7 +1225,7 @@ function scene(here) {
     }
     case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
     case "first": case "setup": case "pending": case "register": return { pattern: House, visible: .36 };
-    case "chat": return { pattern: House, visible: .2 };
+    case "chat": return { pattern: House, visible: 0 };
     case "ngo": return { pattern: House, visible: 0 };
     case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
     default: return { pattern: House, visible: S.typing ? .34 : 1 };
@@ -1213,7 +1252,7 @@ function mapState(here) {
     const r = S.report, asking = ["RECEIVED", "DISPATCHING", "OFFERED"].includes(r.status), n = r.status === "CLAIMED" ? minutesLeft(r) : 0;
     const there = ["ARRIVED", "RESOLVED"].includes(r.status);
     const label = asking ? t.mapAsking : n >= 1 ? t.mapComing(n) : there ? t.mapThere : t.mapHere;
-    return { spot: { ...point(r), label, asking }, warm: there ? point(r) : null, dawn: there };
+    return { spot: { ...point(r), label, asking }, warm: there ? point(r) : null };
   }
   if (here === "duty") return S.duty.onDuty && me ? { me, reach: { ...point(S.place), km: S.duty.reachKm ?? 15 } } : null;
   if (here === "offer") {
@@ -1225,7 +1264,7 @@ function mapState(here) {
     // The volunteer is the ball the route unrolls from.
     return { me: me && { ...me, ball: true }, spot: { ...point(j), label: t.mapPerson },
       shelter: sh && { ...point(sh), label: S.lang === "hi" ? sh.nameHi : sh.name }, route: j.route, showLine: !!me,
-      warm: there ? point(j) : null, dawn: there };
+      warm: there ? point(j) : null };
   }
   return null;
 }
@@ -1256,14 +1295,14 @@ function draw() {
   hide(box, !mapped);
   if (mapped) {
     mapView ??= createMap(box, () => { mapFailed = true; draw(); });
-    mapView?.show({ ...mapAt, top: landed && !stage.wide ? Math.round(stage.height * LANDED + 10) : 56, bottom: stage.wide ? 0 : 22 });
+    mapView?.show({ ...mapAt, light: isLight(), top: landed && !stage.wide ? Math.round(stage.height * LANDED + 10) : 56, bottom: stage.wide ? 0 : 22 });
   }
   if (open?.key !== key) {
     stage.ball = null;
     playing.forEach(a => a.destroy());
     playing = [];
     const s = screens[here](), top = h("div", { className: "top" }, s.top.flat()), bottom = h("div", { className: "bottom" }, s.bottom.flat());
-    const page = h("section", { className: "page" + (s.middle ? " middle" : "") }, top, bottom);
+    const page = h("section", { className: "page" + (s.middle ? " middle" : "") }, ...(s.head ?? []), top, bottom);
     const fade = () => top.style.setProperty("--fade", Math.min(44, Math.max(0, top.scrollHeight - top.clientHeight - top.scrollTop)) + "px");
     top.addEventListener("scroll", fade, { passive: true });
     $("screen").replaceChildren(page);
@@ -1300,6 +1339,21 @@ function draw() {
 }
 
 $("language").onclick = () => core.setLang(S.lang === "hi" ? "en" : "hi");
+// ------------------------------------------------------------ the look ---
+
+// Dark, light, or whatever the phone is set to (the default). Dark is the better one outdoors at night.
+const lightOutside = matchMedia("(prefers-color-scheme: light)");
+const LOOKS = ["auto", "light", "dark"];
+const lookPicked = () => core.recall("look") ?? "auto";
+const isLight = () => document.documentElement.dataset.theme === "light";
+function applyLook() {
+  const pick = lookPicked(), light = pick === "light" || pick === "auto" && lightOutside.matches;
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  document.querySelector("meta[name=theme-color]")?.setAttribute("content", light ? "#F1E8D8" : "#0B3A2E");
+}
+applyLook();
+lightOutside.addEventListener("change", () => { applyLook(); draw(); });
+
 $("me").onclick = () => profile();
 
 /** The first letter of a volunteer's name, for the button that opens their profile. */
@@ -1318,6 +1372,12 @@ function profile() {
       onclick: () => go(m) }, icon(ico, 26), h("span", {}, h("b", {}, label), h("small", {}, sub)), m === mode() && h("i", { className: "tick" }, icon("check", 22)));
     return b;
   };
+  const looks = LOOKS.map(k => h("button", { type: "button", className: "choice", "aria-pressed": String(lookPicked() === k), onclick: () => {
+    core.remember("look", k === "auto" ? null : k);
+    applyLook();
+    looks.forEach((b, i) => b.setAttribute("aria-pressed", String(LOOKS[i] === k)));
+    draw();
+  } }, { auto: t.lookAuto, light: t.lookLight, dark: t.lookDark }[k]));
   const who = core.joined() ? (S.pending ? t.waitingFor(S.pending) : t.volunteerAt(S.memberOrg)) : S.coordinator || t.noAccount;
   el.append(
     h("div", { className: "scroll" },
@@ -1328,6 +1388,8 @@ function profile() {
         row("report", "mic", t.meReport, t.meReportSub),
         row("volunteer", "bike", core.joined() ? t.meVolunteering : t.firstVolunteer, core.joined() ? t.meVolunteeringSub : t.meJoinSub),
         S.coordinator && row("ngo", "share", t.meNgo, S.coordinator)),
+      h("p", { className: "looks-title" }, t.look),
+      h("div", { className: "looks", role: "group", "aria-label": t.look }, ...looks),
       !S.coordinator && link(t.registerNgoLink, () => { shut(); core.setRegistering(true); })),
     h("div", { className: "acts" }, link(t.close, shut)));
   el.addEventListener("cancel", e => { e.preventDefault(); shut(); });

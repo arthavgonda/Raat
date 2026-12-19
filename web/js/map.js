@@ -4,7 +4,7 @@
 //
 // It tells the night's story: it opens on India from space and comes down to your street; rings go out and
 // the camera circles while volunteers are asked; a volunteer's route is knitted along the streets as yarn
-// from their ball; and when help is there, warmth spreads from the spot and the night turns to dawn.
+// from their ball; and when help is there, warmth spreads from the spot. Night or day follows the theme.
 
 const VERSION = "3.17.0", CDN = `https://api.mapbox.com/mapbox-gl-js/v${VERSION}/`;
 // Put in when the page is packed for AWS, or served by the local server. Empty: no map, the blanket stays.
@@ -87,13 +87,15 @@ function marker(kind, label) {
  * Draws Raat's state on a map in [el]. show() takes, each optional:
  *   me {lat, lng, label, ball}, spot {lat, lng, label, asking}, area {lat, lng, radiusM, label},
  *   shelter {lat, lng, label}, route [[lng, lat], ...], reach {lat, lng, km}, showLine (a dashed line to the spot when
- *   there is no route), warm {lat, lng} (help is there), dawn, and top and bottom (pixels of the map hidden under
+ *   there is no route), warm {lat, lng} (help is there), light (the light theme: a day map), and top and bottom (pixels of the map hidden under
  *   the header and under the screen below it)
  * Returns null without a token. onFail is called if the map cannot be drawn, so the page can fall back.
  */
 export function createMap(el, onFail = () => {}) {
   if (!hasMap()) return null;
-  let map = null, ready = false, want = null, framed = "", marks = {}, first = true, drawn = "", light = "night", orbiting = false, held = false;
+  let map = null, ready = false, want = null, framed = "", marks = {}, first = true, drawn = "", orbiting = false, held = false;
+  // Night under the dark theme, day under the light one.
+  let light = document.documentElement.dataset.theme === "light" ? "day" : "night";
   el.classList.add("rm-host");
   if (!document.getElementById("rm-style")) document.head.append(Object.assign(document.createElement("style"), { id: "rm-style", textContent: STYLE }));
   load().then(mapboxgl => {
@@ -101,7 +103,7 @@ export function createMap(el, onFail = () => {}) {
     try {
       map = new mapboxgl.Map({
         container: el, style: "mapbox://styles/mapbox/standard", ...INDIA,
-        config: { basemap: { lightPreset: "night", showPointOfInterestLabels: false, showTransitLabels: false } },
+        config: { basemap: { lightPreset: light, showPointOfInterestLabels: false, showTransitLabels: false } },
         attributionControl: false, logoPosition: "bottom-left", cooperativeGestures: false, dragRotate: false, pitchWithRotate: false,
       });
     } catch (e) {
@@ -112,6 +114,8 @@ export function createMap(el, onFail = () => {}) {
     // A finger on the map stops the camera's circling until the next change.
     for (const ev of ["dragstart", "zoomstart", "touchstart", "wheel"]) map.on(ev, e => { if (e.originalEvent) held = true; });
     map.on("style.load", () => {
+      // The style can say it has loaded more than once; Raat's own layers are added only the first time.
+      if (map.getSource("raat-route")) return;
       ["raat-reach", "raat-area", "raat-warm"].forEach(id => map.addSource(id, { type: "geojson", data: empty }));
       map.addSource("raat-route", { type: "geojson", data: empty, lineMetrics: true });
       const lit = { "fill-emissive-strength": 1 };
@@ -196,8 +200,7 @@ export function createMap(el, onFail = () => {}) {
     map.getSource("raat-area").setData(s.area ? circle(s.area.lat, s.area.lng, s.area.radiusM) : empty);
     map.getSource("raat-warm").setData(s.warm ? point(s.warm) : empty);
     map.setPaintProperty("raat-warm", "heatmap-opacity", s.warm ? 1 : 0);
-    // Raat is the night; when help has reached someone, it is dawn.
-    const preset = s.dawn ? "dawn" : "night";
+    const preset = s.light ? "day" : "night";
     if (preset !== light) { light = preset; map.setConfigProperty("basemap", "lightPreset", light); }
     const to = s.spot ?? s.area;
     const route = s.route?.length > 1 ? line(s.route, false) : s.me && to && s.showLine ? line([[s.me.lng, s.me.lat], [to.lng, to.lat]], true) : null;

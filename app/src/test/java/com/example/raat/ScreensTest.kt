@@ -63,6 +63,7 @@ class ScreensTest {
         "31-chat" to (State(report = coming, chatOpen = true) to false),
         "32-chat-volunteer" to (vol.copy(duty = vol.duty.copy(job = job.copy(chat = talk(true))), chatOpen = true) to true),
         "33-details-ask" to (State(onboarded = 2) to true),
+        "36-chat-photos" to (State(report = coming, chatOpen = true, chatPicked = listOf("content://photos/1", "content://photos/2")) to false),
         "34-profile" to (State() to false),
         "35-profile-volunteer" to (vol.copy(memberOrg = "Goonj Dehradun") to true),
         "06-resolved" to (State(report = report.copy(status = "RESOLVED", wave = null, outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
@@ -105,13 +106,13 @@ class ScreensTest {
         "29-mic" to Perms(mic = false), "30-mic-no" to Perms(mic = false, answers = mapOf(Perm.MIC to 1)),
     )
 
-    private fun draw(folder: String, lang: Lang, calm: Boolean = false) {
+    private fun draw(folder: String, lang: Lang, calm: Boolean = false, light: Boolean = false) {
         val out = File("build/screens/$folder").apply { mkdirs() }
         val showing = androidx.compose.runtime.mutableStateOf(screens.keys.first())
         rule.mainClock.autoAdvance = false
         rule.setContent {
             val (state, volunteering) = screens.getValue(showing.value)
-            RaatTheme {
+            RaatTheme(dark = !light) {
                 CompositionLocalProvider(LocalNow provides { now }, LocalCalm provides calm) {
                     RaatScreen(state.copy(lang = lang), place, true, false, false, volunteering, {}, object : Actions {},
                         perms[showing.value] ?: Perms(), firstPage[showing.value] ?: 0, profile = showing.value.startsWith("34") || showing.value.startsWith("35"))
@@ -137,6 +138,7 @@ class ScreensTest {
     @Test fun english() = draw("en", Lang.EN)
     @Test fun hindi() = draw("hi", Lang.HI)
     @Test fun animationsOff() = draw("calm", Lang.EN, calm = true)
+    @Test fun light() = draw("light", Lang.EN, light = true)
 
     /**
      * Films the demo at 25 frames a second, one phone per folder, to judge the motion without a device.

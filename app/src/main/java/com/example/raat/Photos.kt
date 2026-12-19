@@ -41,3 +41,16 @@ fun smallJpeg(context: Context, uri: Uri): String? = runCatching {
     bitmap.compress(Bitmap.CompressFormat.JPEG, 78, out)
     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }.getOrNull()
+
+/** A small picture of a photo chosen in the picker, for the tray above the box. Null if it cannot be read. */
+fun thumbnail(context: Context, uri: Uri, px: Int): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= 29) context.contentResolver.loadThumbnail(uri, android.util.Size(px, px), null)
+    else {
+        val r = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        r.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= px) sample *= 2
+        r.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+    }
+}.getOrNull()

@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -56,13 +58,12 @@ class MainActivity : ComponentActivity(), Actions {
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered(Perm.NOTIFY) }
 
-    /** The photo picker needs no permission: the person chooses one photo, and only that one is shared. */
-    private var photoForJob = false
-    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) lifecycleScope.launch {
-            val photo = withContext(Dispatchers.Default) { smallJpeg(this@MainActivity, uri) }
-            if (photo != null) repo.sendChat(photoForJob, "", photo) else repo.say(Notice.BAD_PHOTO)
-        }
+    /**
+     * The photo picker needs no permission: the person chooses up to four photos, and only those can be
+     * shared. They wait in the chat's tray until Send.
+     */
+    private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        if (uris.isNotEmpty()) repo.pickChat(uris.map { it.toString() })
     }
 
     /** The page asking for [p] plays its yes or no once Android's dialog has closed. */
@@ -80,7 +81,14 @@ class MainActivity : ComponentActivity(), Actions {
             val state by repo.state.collectAsState()
             val place by repo.locator.place.collectAsState()
             var volunteering by rememberSaveable { mutableStateOf(state.isVolunteer) }
-            RaatTheme {
+            // Dark, light, or as the phone is set; the bars at the top and bottom of the screen follow.
+            val dark = when (state.look) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+            LaunchedEffect(dark) {
+                val bar = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(bar, bar)
+            }
+            RaatTheme(dark) {
                 CompositionLocalProvider(LocalCalm provides phoneIsCalm()) {
                     RaatScreen(state, place, locationOn, micDenied, playing, volunteering, { volunteering = it }, this, perms)
                 }
@@ -239,10 +247,11 @@ class MainActivity : ComponentActivity(), Actions {
     override fun openChat(on: Boolean) = repo.openChat(on)
     override fun sendChat(job: Boolean, text: String) { repo.sendChat(job, text) }
     override fun sawChat(key: String, id: String) = repo.sawChat(key, id)
-    override fun pickPhoto(job: Boolean) {
-        photoForJob = job
-        runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    override fun pickPhotos() {
+        runCatching { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
+    override fun unpickPhoto(uri: String) = repo.unpickChat(uri)
+    override fun setLook(look: String) = repo.setLook(look)
 
     override fun play(url: String) {
         if (player != null) return stopPlaying()

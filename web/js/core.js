@@ -463,11 +463,13 @@ export const arrived = () => job("arrived");
 /** The chat with the volunteer on the job, or with whoever reported the person: whichever side this is on. */
 export const thread = () => S.tab === "volunteer" ? S.duty.job?.chat ?? null : S.tab !== "ngo" ? S.report?.chat ?? null : null;
 export const openChat = on => set({ chatOpen: on, notice: null });
-/** Text, or a photo as base64 JPEG. */
-export const sendChat = (text, photo) => act(async () => {
-  const body = photo ? { photo } : { text };
-  if (S.tab === "volunteer") duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/chat`, body)).job });
-  else set({ report: await ask("POST", `/reports/${S.report.id}/chat`, body) });
+/** Text, and up to four photos as base64 JPEGs: one message each, the words going with the first. */
+export const sendChat = (text, photos = []) => act(async () => {
+  const bodies = photos.length ? photos.map((photo, i) => i || !text ? { photo } : { photo, text }) : [{ text }];
+  for (const body of bodies) {
+    if (S.tab === "volunteer") duty({ job: (await ask("POST", `/jobs/${S.duty.job.id}/chat`, body)).job });
+    else set({ report: await ask("POST", `/reports/${S.report.id}/chat`, body) });
+  }
 });
 export const shelterFull = () => job("shelter-full");
 export const resolve = (outcome, bedsLeft) => act(async () => {
@@ -501,7 +503,8 @@ function hush() {
 
 let ringing = null;
 function chime() {
-  navigator.vibrate?.([350, 150, 350, 150, 600]);
+  // Chrome refuses to buzz a page nobody has tapped yet, and says so in the console.
+  if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.([350, 150, 350, 150, 600]);
   if (sound?.state !== "running") return;
   [[659, 0], [880, .18], [659, .36], [988, .54]].forEach(([hz, at]) => {
     const tone = sound.createOscillator(), loud = sound.createGain(), t = sound.currentTime + at;
@@ -521,7 +524,7 @@ let rung = null, awake = null;
 export async function attend(t) {
   const offer = S.duty.offer;
   if (offer && !ringing) { chime(); ringing = setInterval(chime, 2600); }
-  if (!offer && ringing) { clearInterval(ringing); ringing = null; navigator.vibrate?.(0); }
+  if (!offer && ringing) { clearInterval(ringing); ringing = null; if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(0); }
   if (offer && rung !== offer.id) {
     rung = offer.id;
     if (document.hidden && window.Notification?.permission === "granted") {
