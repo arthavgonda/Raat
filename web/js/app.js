@@ -358,7 +358,7 @@ const screens = {
 
   track() {
     const said = h("div", { role: "status", className: "stack tight" }), merged = note(t.mergedNote, "warn");
-    const steps = timeline(), heard = body(""), understood = h("div"), words = h("div", { className: "stack" }, rule(), note(t.youSaid), heard, understood);
+    const steps = timeline(), race = raceRow(), card = understoodCard();
     const again = main(t.newReport, core.newReport), leave = note(t.keepWatching), danger = h("div", { className: "stack" }, rule(), emergencyBar());
     // Asked after sending, never before: nothing stands between seeing someone and reporting them.
     const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: () => open.update() });
@@ -369,7 +369,7 @@ const screens = {
     const callback = h("div", { className: "stack" }, rule(), asking, given);
     let key = null, minutes = null, amount = null, line = null;
     return {
-      top: [said, merged, steps, callback, words], bottom: [again, leave, danger],
+      top: [said, merged, race, card, steps, callback], bottom: [again, leave, danger],
       update() {
         const r = S.report, over = core.finished(r);
         minutes = r.status === "CLAIMED" ? minutesLeft(r) : 0;
@@ -384,10 +384,9 @@ const screens = {
         text(line, about);
         hide(merged, !r.merged);
         steps.put(r);
-        hide(words, !r.heard);
-        text(heard, r.heard ?? "");
-        const knew = JSON.stringify([r.people, r.peopleSaid, r.tags]);
-        if (understood.dataset.knew !== knew) { understood.dataset.knew = knew; understood.replaceChildren(r.tags ? facts(r, false) : ""); }
+        race.put(r);
+        card.put(r);
+        hide(card, S.report.emergency && r.status === "EMERGENCY");
         hide(again, !over); hide(leave, over); hide(danger, r.status === "RESOLVED");
         hide(callback, over); hide(asking, !!r.callbackPhone); hide(given, !r.callbackPhone);
         if (r.callbackPhone) text(shared, t.cbShared(shownPhone(r.callbackPhone)));
@@ -682,7 +681,10 @@ const screens = {
     ball.spin = .9;
     if (!mapped) stage.ball = ball.canvas;
     const yes = main(t.accept, core.accept), no = link(t.decline, core.decline);
-    yes.classList.add("tall");
+    yes.classList.add("tall", "timed");
+    // A line around the button runs out with the time left to answer.
+    yes.insertAdjacentHTML("beforeend", `<svg class="runout" aria-hidden="true"><rect pathLength="1000"/></svg>`);
+    const runout = yes.querySelector("rect");
     if (o.etaMin) eta.put(o.etaMin);
     return {
       top: [h("div", { className: "row between" }, h("div", { role: "alert" }, tag(o.urgency), rising(t.offerTitle)),
@@ -694,6 +696,9 @@ const screens = {
       bottom: [yes, no],
       update() {
         const n = Math.max(0, Math.floor((S.duty.offer.expiresAt - Date.now()) / 1000));
+        const share = Math.max(0, Math.min(1, (S.duty.offer.expiresAt - Date.now()) / 1000 / (S.duty.offer.offerSeconds ?? 60)));
+        runout.style.strokeDasharray = `${share * 1000} 1000`;
+        yes.classList.toggle("late", n <= 10);
         left.put(n);
         left.classList.toggle("warn", n <= 10);
         yes.disabled = S.busy || n === 0;
@@ -764,6 +769,105 @@ const headline = r => ({
   ARRIVED: () => [t.stArrived, t.stArrivedBody(r.volunteerName)], UNFILLED: () => [t.stUnfilled, t.stUnfilledBody],
   RESOLVED: () => [t.stResolved, t.outcome[r.outcome] ?? t.outcome.NOT_FOUND],
 })[r.status]?.() ?? [t.stReceived, t.stReceivedBody];
+
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* not allowed before a tap */ } };
+const YARN = `<svg class="yarn" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="#FF86B4" stroke="#8C1D3F" stroke-width="2"/>
+<g fill="none" stroke="#8C1D3F" stroke-width="1.6" stroke-linecap="round" opacity=".7"><path d="M4 13c7 3 16 3 26-2"/><path d="M3 19c8 4 19 4 28-1"/>
+<path d="M9 29c6-7 9-16 8-26"/><path d="M17 32c4-8 5-17 2-28"/></g></svg>`;
+
+/**
+ * The volunteers being asked right now, as balls of yarn racing a clock: each ring runs down with the
+ * time they have; a no fades out; the one who says yes lights up. Never who they are or where.
+ */
+function raceRow() {
+  const balls = h("div", { className: "balls" }), label = h("p", { className: "strong" }), secs = rolling("mid pink");
+  const clock = h("p", { className: "secs" }, secs, h("span", { className: "soft" }, t.seconds));
+  const el = h("div", { className: "race" }, balls, h("div", {}, label, clock));
+  const C = 2 * Math.PI * 26;
+  let id = null, raw = null, kept = null, timer = 0;
+  const tick = () => {
+    if (!el.isConnected || !kept || S.report?.status !== "OFFERED") { clearInterval(timer); timer = 0; return; }
+    const left = Math.max(0, Math.min(1, (kept.endsAt - Date.now()) / (kept.seconds * 1000)));
+    [...balls.children].forEach(b => {
+      if (!b.classList.contains("out")) b.querySelector(".left").style.strokeDashoffset = C * (1 - left);
+      b.classList.toggle("late", left < .25);
+    });
+    secs.put(Math.max(0, Math.round((kept.endsAt - Date.now()) / 1000)));
+  };
+  el.put = r => {
+    if (r.id !== id) { id = r.id; kept = null; raw = null; }
+    if (r.wave && r.wave !== raw) { raw = r.wave; kept = { ...r.wave, endsAt: Date.now() + r.wave.secondsLeft * 1000 }; }
+    const yes = r.status === "CLAIMED", w = r.status === "OFFERED" && r.wave ? kept : yes ? kept : null;
+    hide(el, !(r.status === "OFFERED" && w) && !yes);
+    const n = Math.max(1, Math.min(5, w?.size ?? 1));
+    while (balls.children.length !== n) {
+      if (balls.children.length > n) balls.lastChild.remove();
+      else balls.insertAdjacentHTML("beforeend", `<span class="racer"><svg class="ring" viewBox="0 0 58 58" aria-hidden="true">
+        <circle class="track" cx="29" cy="29" r="26"/><circle class="left" cx="29" cy="29" r="26" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg>${YARN}</span>`);
+    }
+    [...balls.children].forEach((b, i) => {
+      const winner = yes && i === 0, out = yes ? !winner : i >= (w?.waiting ?? 0);
+      if (winner && !b.classList.contains("winner")) buzz(30);
+      b.classList.toggle("winner", winner);
+      b.classList.toggle("out", out);
+      if (winner) b.querySelector(".left").style.strokeDashoffset = 0;
+      else if (out) b.querySelector(".left").style.strokeDashoffset = C;
+    });
+    text(label, yes ? t.saidYes(r.volunteerName || "?") : w ? t.deciding(w.waiting, w.size - w.waiting) : "");
+    hide(clock, yes);
+    if (!yes && w && !timer) { tick(); timer = setInterval(tick, 100); }
+  };
+  return el;
+}
+
+/**
+ * What Raat made of the report, read out on screen as it happens: the words it heard, typed out, then
+ * each thing it found stamped on, then how urgent it is, and who did the reading.
+ */
+function understoodCard() {
+  const stamp = h("span", { className: "stamp" }), words = h("p", { className: "heard" }), chips = h("div"), credit = note("");
+  const reading = h("p", { className: "reading soft" }, t.reading);
+  const el = h("section", { className: "understood", "aria-live": "polite" }, h("div", { className: "understood-head" }, h("span", {}, t.understood), stamp),
+    reading, words, chips, credit);
+  let id = null, heardLive = false, saidLive = false, shown = null, typed = false, knew = null, timer = 0;
+  el.put = r => {
+    if (r.id !== id) { id = r.id; heardLive = !r.heard; saidLive = !r.tags; shown = null; typed = !heardLive; knew = null; }
+    const heard = r.heard ? `\u201C${r.heard}\u201D` : "";
+    if (heard !== shown) {
+      shown = heard;
+      clearInterval(timer);
+      if (heardLive && heard && !calm()) {
+        let i = 0;
+        words.replaceChildren(h("span", {}, ""), h("span", { className: "rest" }, heard));
+        timer = setInterval(() => {
+          i = Math.min(heard.length, i + 1);
+          words.firstChild.textContent = heard.slice(0, i);
+          words.lastChild.textContent = heard.slice(i);
+          if (i >= heard.length) { clearInterval(timer); typed = true; el.put(S.report); }
+        }, 26);
+      } else { words.textContent = heard; typed = true; }
+    }
+    hide(words, !heard);
+    const ready = r.tags && (typed || !heard);
+    hide(reading, !!heard && ready);
+    const now = JSON.stringify([r.people, r.peopleSaid, r.tags, r.urgency, ready]);
+    if (now !== knew) {
+      knew = now;
+      const live = saidLive && !calm();
+      const list = ready ? facts(r, false) : null;
+      if (list && live) [...list.children].forEach((li, i) => { li.classList.add("live"); li.style.animationDelay = i * 230 + "ms"; setTimeout(() => buzz(8), i * 230); });
+      chips.replaceChildren(list ?? "");
+      const ink = r.urgency === "critical" ? "haldi" : r.urgency === "high" ? "pink" : "";
+      stamp.className = "stamp " + ink + (live ? " live" : "");
+      stamp.style.animationDelay = ((list?.children.length ?? 0) + 1) * 230 + "ms";
+      text(stamp, ready && r.urgency ? (t.urgency[r.urgency] ?? "").toUpperCase() : "");
+      if (ready && live) setTimeout(() => buzz(40), ((list?.children.length ?? 0) + 1) * 230);
+      text(credit, ready ? [r.spoken && t.heardBy, r.triagedBy === "agent" ? t.byAgent : r.triagedBy === "rules" ? t.byRules : ""].filter(Boolean).join("  ·  ") : "");
+    }
+  };
+  return el;
+}
 
 /** What has happened so far, strung on one length of yarn. The newest knot is still being tied. */
 function timeline() {
@@ -946,6 +1050,7 @@ function scene(here) {
 // Mapbox draws it, tilted at night with buildings in 3D; a volunteer's streets come from Amazon Location.
 // With no token, or if it cannot load, the blanket stays where the map would be.
 let mapView = null, mapFailed = false, mapped = false;
+const LANDED = .7;  // how much of the blanket comes down over the map when help is there
 const MAPPED = ["ask", "track", "duty", "offer", "job"];
 const point = p => ({ lat: +p.lat, lng: +p.lng });
 
@@ -991,7 +1096,9 @@ function draw() {
   if (here === "setup" && STEPS[setupAt] !== "permissions") { permAt = 0; permsAsking = null; }
   const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, permAt, S.joinCode, S.joinOrg], here === "first" && firstAt, here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide, mapped,
     here === "job" && [j.id, j.status, j.shelter?.name, j.reports, j.callbackPhones?.join()], here === "emergency" && S.report.id].join("|");
-  const look = mapped ? { ...scene(here), visible: 0, space: 0 } : scene(here);
+  // When help has reached the person, the blanket comes down over the city, above the spot.
+  const landed = mapped && (here === "track" && ["ARRIVED", "RESOLVED"].includes(S.report.status) || here === "job" && j?.status === "ARRIVED");
+  const look = mapped ? { ...scene(here), visible: landed && !stage.wide ? LANDED : 0, space: 0 } : scene(here);
   stage.show(look);
   const mapHeight = Math.round(innerHeight * (S.typing ? .26 : short() ? .4 : .46));
   document.documentElement.style.setProperty("--clear", (mapped && !stage.wide ? mapHeight - 22
@@ -1001,7 +1108,7 @@ function draw() {
   hide(box, !mapped);
   if (mapped) {
     mapView ??= createMap(box, () => { mapFailed = true; draw(); });
-    mapView?.show({ ...mapAt, top: 56, bottom: stage.wide ? 0 : 22 });
+    mapView?.show({ ...mapAt, top: landed && !stage.wide ? Math.round(stage.height * LANDED + 10) : 56, bottom: stage.wide ? 0 : 22 });
   }
   if (open?.key !== key) {
     stage.ball = null;
@@ -1027,6 +1134,7 @@ function draw() {
   }
   open.update?.();
   open.fade();
+  document.body.classList.toggle("landed", landed && !stage.wide);
   const step = [S.report?.status, j?.status].join();
   if (step !== draw.step) stage.stir();
   draw.step = step;

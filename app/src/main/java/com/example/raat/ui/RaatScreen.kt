@@ -34,7 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -171,6 +173,9 @@ private fun mapState(at: At, s: State, place: Place?, typing: Boolean, t: String
     }
 }
 
+/** How much of the blanket comes down over the map when help is there. */
+private const val LANDED = .7f
+
 /** Two rows of knitted stitches along the top of the sheet over the map: the blanket, drawn over the city. */
 private fun DrawScope.knitEdge() {
     val w = 16.dp.toPx()
@@ -228,7 +233,11 @@ fun RaatScreen(
     var mapUsed by rememberSaveable { mutableStateOf(false) }
     if (mapAt != null) mapUsed = true
     val mapped = mapAt != null
-    val scene = scene(here, state, typing).let { if (mapped) Scene(it.pattern, it.rows, visible = 0f, space = 0f) else it }
+    // When help has reached the person, the blanket comes down over the city, above the spot.
+    val landed = mapped && (here == At.TRACK && state.report?.status.let { it == "ARRIVED" || it == "RESOLVED" } ||
+        here == At.JOB && state.duty.job?.status == "ARRIVED")
+    val scene = scene(here, state, typing).let { if (mapped) Scene(it.pattern, it.rows, visible = if (landed) LANDED else 0f, space = 0f, wind = it.wind) else it }
+    var blanketHeight by remember { mutableStateOf(0.dp) }
     // Each step of a job or report stirs the cloth.
     val change = listOf(here, state.report?.status, state.duty.job?.status, state.duty.onDuty)
     val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
@@ -236,10 +245,11 @@ fun RaatScreen(
     Surface(color = ground, contentColor = Wool) { Box {
         // Kept once loaded, and hidden off the map screens, so going back to one is instant.
         if (mapUsed) MapLayer(
-            (mapAt ?: JSONObject()).put("top", status.value + 56).put("bottom", 22).toString(), mapped,
+            (mapAt ?: JSONObject()).put("top", status.value + if (landed) blanketHeight.value * LANDED + 10 else 56f).put("bottom", 22).toString(), mapped,
             Modifier.fillMaxWidth().height(mapHeight),
         ) { mapFailed = true }
         BlanketHost(scene, change) { blanket ->
+            SideEffect { blanketHeight = blanket.height }
             val clear by animateDpAsState(
                 if (mapped) mapHeight - status - 22.dp else max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear",
             )

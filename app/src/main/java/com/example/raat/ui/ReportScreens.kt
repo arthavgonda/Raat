@@ -240,17 +240,13 @@ fun TrackScreen(r: ReportView, go: ReportActions, busy: Boolean = false, badPhon
             if (minutes < 1) Text(body, color = Lichen, style = type.bodyLarge)
         }
         if (r.merged) Text(s.mergedNote, color = Haldi, style = type.bodyMedium)
+        Race(r)
+        if (!isEmergency(r)) Understood(r)
         YarnTimeline(r)
         // Asked after sending, never before: nothing stands between seeing someone and reporting them.
         if (!r.finished) {
             StitchRule()
             CallbackPart(r.callbackPhone, busy, badPhone, go::setCallback)
-        }
-        if (r.heard.isNotBlank()) {
-            StitchRule()
-            Note(s.youSaid)
-            Text(r.heard, style = type.bodyLarge)
-            r.said?.let { Facts(it, ask = false) }
         }
     }
 }

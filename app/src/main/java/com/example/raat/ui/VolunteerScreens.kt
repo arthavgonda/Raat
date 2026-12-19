@@ -56,6 +56,7 @@ import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Lichen
+import com.example.raat.ui.theme.Madder
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Wool
@@ -205,7 +206,8 @@ fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions, tied: Boolean = t
         MainButton(s.accept, {
             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
             go.accept()
-        }, Modifier.heightIn(min = 84.dp), enabled = !busy && left > 0)
+        }, Modifier.heightIn(min = 84.dp).runningOut((o.expiresAt - now) / (o.offerSeconds * 1000f), if (left <= 10) Madder else Kohl),
+            enabled = !busy && left > 0)
         LinkButton(s.decline, go::decline, Modifier.align(Alignment.CenterHorizontally), enabled = !busy)
     }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

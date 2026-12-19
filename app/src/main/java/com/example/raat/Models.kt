@@ -26,12 +26,22 @@ data class ReportView(
     val said: Said? = null,
     /** The reporter's own number, if they left it for the volunteer who goes. */
     val callbackPhone: String = "",
+    val urgency: String = "",
+    /** "agent" when the AI read the report, "rules" when the rules did. */
+    val triagedBy: String = "",
+    /** Spoken, so Amazon Transcribe heard it; otherwise typed. */
+    val spoken: Boolean = false,
+    /** The volunteers being asked right now, or null. */
+    val wave: Wave? = null,
 ) {
     val finished get() = status == "RESOLVED" || status == "UNFILLED"
     /** An NGO may ask volunteers again about someone nobody went to, so look again for a few hours. */
     val settled get() = status == "RESOLVED" ||
         (status == "UNFILLED" && System.currentTimeMillis() / 1000 - (timeline.firstOrNull()?.at ?: 0) > 3 * 3600)
 }
+
+/** A round of asking, as the reporter sees it: how many, how many still deciding, never who or where. */
+data class Wave(val size: Int, val waiting: Int, val seconds: Int, /** Device clock. */ val endsAt: Long)
 
 data class Offer(
     val id: String,
@@ -114,7 +124,7 @@ private fun JSONObject.said() = Said(
     optJSONArray("tags")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
 )
 
-fun parseReport(o: JSONObject) = ReportView(
+fun parseReport(o: JSONObject, now: Long = System.currentTimeMillis()) = ReportView(
     id = o.str("id"),
     status = o.str("status"),
     emergency = o.optBoolean("emergency"),
@@ -131,6 +141,12 @@ fun parseReport(o: JSONObject) = ReportView(
     pollAfter = o.optInt("pollAfter", 4),
     said = if (o.has("tags")) o.said() else null,
     callbackPhone = o.str("callbackPhone"),
+    urgency = o.str("urgency"),
+    triagedBy = o.str("triagedBy"),
+    spoken = o.optBoolean("spoken"),
+    wave = o.optJSONObject("wave")?.let {
+        Wave(it.optInt("size", 1), it.optInt("waiting"), it.optInt("seconds", 60).coerceAtLeast(1), now + it.optLong("secondsLeft") * 1000)
+    },
 )
 
 fun parseJob(o: JSONObject) = Job(

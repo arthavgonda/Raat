@@ -36,7 +36,8 @@ class ScreensTest {
     private val place = Place(28.6139, 77.2090, 12, "Gate 2, Rajiv Chowk")
     private val heard = "सड़क किनारे एक बुज़ुर्ग आदमी सो रहे हैं, बहुत ठिठुर रहे हैं, उनके पास कंबल नहीं है।"
     private val report = ReportView("r1", "OFFERED", place = place.label, lat = place.lat, lng = place.lng, heard = heard,
-        said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")))
+        said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")), urgency = "high", triagedBy = "agent", spoken = true,
+        wave = Wave(3, 2, 45, now + 28_000))
     private val offer = Offer("i1", "high", place.label, "Elderly man shivering on the footpath by gate 2, no blanket.",
         "गेट 2 के पास फुटपाथ पर बुज़ुर्ग ठिठुर रहे हैं, कंबल नहीं है।", 1, 6, 1400, 45, now + 28_000, askedTogether = 3,
         said = Said(1, true, listOf("elderly", "shivering", "no_blanket")))
@@ -51,8 +52,8 @@ class ScreensTest {
         "02-listening" to (State(draft = Draft.Recording(16f, .7f, voice.take(18)), weave = voice.take(18)) to false),
         "03-failed" to (State(draft = Draft.Failed(Fail.NETWORK)) to false),
         "04-asking" to (State(report = report.copy(timeline = steps("RECEIVED", "LOOKING", "OFFERED:3", "NO_REPLY", "OFFERED:2"))) to false),
-        "05-coming" to (State(report = report.copy(status = "CLAIMED", volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60, timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"))) to false),
-        "06-resolved" to (State(report = report.copy(status = "RESOLVED", outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
+        "05-coming" to (State(report = report.copy(status = "CLAIMED", wave = null, volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60, timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"))) to false),
+        "06-resolved" to (State(report = report.copy(status = "RESOLVED", wave = null, outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
         "06-shared" to (State(report = report.copy(callbackPhone = "9811122333", timeline = steps("RECEIVED", "LOOKING", "OFFERED:3"))) to false),
         "07-emergency" to (State(report = report.copy(status = "EMERGENCY", emergency = true, timeline = steps("RECEIVED", "EMERGENCY"))) to false),
         "09-off-duty" to (State(isVolunteer = true, duty = Duty(false, 2, "Imran")) to true),

@@ -210,7 +210,8 @@ export function createMap(el, onFail = () => {}) {
     if (s.area) pts.push(...circle(s.area.lat, s.area.lng, s.area.radiusM).geometry.coordinates[0].filter((_, i) => i % 16 === 0));
     if (s.reach) pts.push(...circle(s.reach.lat, s.reach.lng, s.reach.km * 1000).geometry.coordinates[0].filter((_, i) => i % 16 === 0));
     if (route) pts.push(...route.geometry.coordinates);
-    const key = JSON.stringify([pts.length, ...pts.slice(0, 4).map(p => p.map(v => v.toFixed(3)))]);
+    // Also when the space above changes, as when the blanket comes down over the city.
+    const key = JSON.stringify([pts.length, Math.round(s.top ?? 0), ...pts.slice(0, 4).map(p => p.map(v => v.toFixed(3)))]);
     if (pts.length && key !== framed) {
       framed = key;
       held = false;

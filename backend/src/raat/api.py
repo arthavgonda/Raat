@@ -509,17 +509,29 @@ def view_report(me, _body, rep_id):
            "merged": bool(rep.get("merged")), "place": rep.get("place", ""),
            "lat": rep["lat"], "lng": rep["lng"], "heard": rules.tidy(rep.get("text", "")),
            "timeline": [{"t": rep["createdAt"], "code": "RECEIVED"}], "callbackPhone": rep.get("callbackPhone", ""),
-           "pollAfter": config.POLL_ACTIVE_S}
+           "spoken": bool(rep.get("audioKey")), "pollAfter": config.POLL_ACTIVE_S}
     if rep.get("incidentId"):
         inc = store.get("INC", rep["incidentId"])
         out.update(status=inc["status"], urgency=inc["urgency"], timeline=inc["timeline"],
                    summaryEn=inc["summaryEn"], summaryHi=inc["summaryHi"], **said(inc),
                    volunteerName=inc.get("volunteerName", ""), etaMin=inc.get("etaMin"),
                    claimedAt=inc.get("claimedAt"), outcome=inc.get("outcome", ""),
-                   asked=len(inc.get("offered") or ()) + len(inc.get("declined") or ()))
+                   asked=len(inc.get("offered") or ()) + len(inc.get("declined") or ()),
+                   triagedBy=inc.get("triagedBy", ""), wave=wave(inc))
         if inc["status"] in ("RESOLVED", "UNFILLED"):
             out["pollAfter"] = 0
     return out
+
+
+def wave(inc):
+    """The volunteers being asked right now, as the reporter sees them: how many, how many are still
+    deciding, and the time left. Never who they are or where."""
+    if inc["status"] != "OFFERED" or not inc.get("offerExpires"):
+        return None
+    waiting = len(inc.get("asking") or ())
+    sizes = [int(e.get("n", 1)) for e in inc["timeline"] if e["code"] == "OFFERED"]
+    return {"size": max(sizes[-1] if sizes else 0, waiting), "waiting": waiting,
+            "secondsLeft": max(0, int(inc["offerExpires"]) - store.now()), "seconds": config.OFFER_SECONDS[inc["urgency"]]}
 
 
 def set_callback(me, body, rep_id):

@@ -200,9 +200,14 @@ def test_nearest_three_are_asked_at_once(w):
     time.sleep(0.3)
     assert w.duty(far)["offer"] is None
     assert [e.get("n") for e in w.view(me, rid)["timeline"] if e["code"] == "OFFERED"] == [3]
+    # The reporter sees the round, not the people: how many, how many still deciding, and the time left.
+    seen = w.view(me, rid)
+    assert seen["wave"]["size"] == 3 and seen["wave"]["waiting"] == 3 and 0 < seen["wave"]["secondsLeft"] <= seen["wave"]["seconds"]
+    assert not any(k in str(seen["wave"]) for k in ("Asha", "lat", "id"))
     # One no leaves the others asked; the next wave waits until all have said no.
     w.call("POST", f"/jobs/{rid}/decline", {}, near[0])
     assert w.duty(near[1])["offer"] and w.view(me, rid)["status"] == "OFFERED"
+    assert w.view(me, rid)["wave"]["waiting"] == 2
     w.call("POST", f"/jobs/{rid}/decline", {}, near[1])
     time.sleep(0.3)
     assert w.duty(far)["offer"] is None
@@ -211,6 +216,7 @@ def test_nearest_three_are_asked_at_once(w):
     assert codes(w.view(me, rid)).count("DECLINED") == 1
     assert w.call("POST", f"/jobs/{rid}/accept", {}, far)[0] == 200
     assert w.view(me, rid)["etaMin"] >= 1  # the one who is going, not whoever was asked first
+    assert w.view(me, rid)["wave"] is None and w.view(me, rid)["triagedBy"] in ("agent", "rules")
 
 
 def test_nobody_available_tells_the_reporter(fast):

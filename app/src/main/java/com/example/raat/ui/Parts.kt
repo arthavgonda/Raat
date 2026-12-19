@@ -151,7 +151,7 @@ fun StitchRule(modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().h
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Facts(said: Said, urgency: String = "", ask: Boolean = true) {
+fun Facts(said: Said, urgency: String = "", ask: Boolean = true, live: Boolean = false) {
     val s = LocalStrings.current
     val tags = said.tags.filter { it in s.tags }
     val awakeKnown = tags.any { it == "awake" || it == "asleep" }
@@ -162,7 +162,7 @@ fun Facts(said: Said, urgency: String = "", ask: Boolean = true) {
     }
     if (chips.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((text, edge) in chips) Text(
+        for ((i, chip) in chips.withIndex()) Stamp(i, live) { val (text, edge) = chip; Text(
             text,
             Modifier.drawBehind {
                 val w = 1.6.dp.toPx()
@@ -173,7 +173,7 @@ fun Facts(said: Said, urgency: String = "", ask: Boolean = true) {
             }.padding(horizontal = 11.dp, vertical = 3.dp),
             color = if (edge == null) Lichen else Wool,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (edge == null) FontWeight.Normal else FontWeight.Bold),
-        )
+        ) }
     }
 }
 
