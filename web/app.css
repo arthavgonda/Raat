@@ -342,6 +342,20 @@ dialog.sheet .acts { display: flex; flex-direction: column; gap: 2px; padding: 8
   dialog.sheet::after { inset: 6px; border-bottom: 1.6px dashed var(--rani); border-radius: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { dialog.sheet { animation: none; } }
+/* Sharing the join link on a computer, as YouTube does: the apps as round buttons, then the link to copy. */
+dialog.share .scroll { gap: 14px; padding-bottom: 22px; }
+dialog.share .x { width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--wool); display: grid; place-items: center; cursor: pointer; }
+dialog.share .x:hover { background: color-mix(in srgb, var(--wool) 12%, transparent); }
+dialog.share .apps { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: thin; }
+dialog.share .app { flex: none; width: 68px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none;
+  color: var(--wool); text-decoration: none; font: 600 14px/18px Anek, sans-serif; cursor: pointer; }
+dialog.share .app i { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: var(--app); color: #fff;
+  box-shadow: inset 0 0 0 1.6px rgb(255 255 255 / .22), 0 2px 0 rgb(0 0 0 / .28); transition: transform .25s var(--spring); }
+dialog.share .app:hover i, dialog.share .app:focus-visible i { transform: scale(1.08); }
+dialog.share .linkbox { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 18px; background: var(--fir);
+  box-shadow: inset 0 0 0 1.6px var(--seam); }
+dialog.share .linkbox input { flex: 1; min-width: 0; border: 0; background: none; color: var(--wool); font: 500 16px/22px Anek, sans-serif; outline: none; }
+dialog.share .linkbox .patch { flex: none; }
 .checklist { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .checklist li { display: flex; align-items: center; gap: 10px; min-height: 48px; }
 .checklist li svg { flex: none; color: var(--rani); }

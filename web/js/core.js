@@ -421,23 +421,11 @@ export const addShelter = (name, beds, phone) => act(async () => {
 });
 export const joinLink = () => `${location.origin}/?join=${S.org.joinCode}`;
 /** What a volunteer is sent: who is asking, what to do, the code for the app, and the link. */
-const joinMessage = t => `${t.shareText(S.org.name, S.org.joinCode.replace(/^(.{4})/, "$1 "))}\n${joinLink()}`;
-export const whatsappLink = t => "https://wa.me/?text=" + encodeURIComponent(joinMessage(t));
-/** Inside the Android app, its share sheet; in a phone's browser, the phone's own; elsewhere, copied. */
-export async function shareLink(t) {
-  const url = joinLink(), title = t.shareTitle(S.org.name), text = t.shareText(S.org.name, S.org.joinCode.replace(/^(.{4})/, "$1 "));
-  if (window.RaatApp?.share) return window.RaatApp.share(title, joinMessage(t));
-  try {
-    if (navigator.share) return await navigator.share({ title, text, url });
-  } catch (e) {
-    if (e.name === "AbortError") return;
-  }
-  return copyLink(t);
+export function joinShare(t) {
+  const code = S.org.joinCode.replace(/^(.{4})/, "$1 "), url = joinLink(), title = t.shareTitle(S.org.name), text = t.shareText(S.org.name, code);
+  return { title, text, url, code, message: `${text}\n${url}` };
 }
-export async function copyLink(t) {
-  set({ notice: await copy(joinMessage(t)) ? "copied" : "copyFailed" });
-}
-async function copy(text) {
+export async function copy(text) {
   try {
     await navigator.clipboard.writeText(text);
     return true;

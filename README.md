@@ -119,13 +119,15 @@ reports, which say where people sleep. The Raat team sees new NGOs on its dashbo
 
 ## How an NGO brings in volunteers
 
-The dashboard has a join link and a code. **Share the join link** opens the phone's share sheet (in the
-Android app, Android's own), and there are WhatsApp and Copy buttons beside it. The message says which NGO is
-asking, what volunteering means, and the code, so someone with the app can also type it in.
+The dashboard has a join link and a code, and one **Share the join link** button, which works as YouTube's
+Share does. In the Android app it opens Android's share sheet; in a phone's browser, the phone's own, with every
+app on the phone; on a computer, a box with WhatsApp, Telegram, Messages, Email, Facebook and X, and the link with
+a Copy button. The message says which NGO is asking, what volunteering means, and the code, so someone with the
+app can also type it in. The "Getting started" checklist's share step opens the same thing.
 
 ```mermaid
 flowchart TD
-    A["NGO dashboard: Share the join link<br/>share sheet, WhatsApp or Copy"] --> B{"Does the volunteer<br/>have the Raat app?"}
+    A["NGO dashboard: Share the join link<br/>to any app, or copy it"] --> B{"Does the volunteer<br/>have the Raat app?"}
     B -- Yes --> C["The link opens the app on<br/>Volunteer with your NGO, code filled in"]
     B -- No --> D["The link opens the website on<br/>the same page, code filled in"]
     C --> E["They give their name, phone number and blankets, and join"]

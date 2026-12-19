@@ -669,11 +669,9 @@ const screens = {
     const code = h("p", { className: "mid pink code" }), url = note(""), waiting = h("ul", { className: "people" }), joined = h("ul", { className: "people" });
     const none = [note(t.nobodyWaiting), note(t.noVolunteers)];
     // Sharing it, then what happens: the steps from the link to a volunteer on duty.
-    const whatsapp = h("a", { className: "patch quiet small", target: "_blank", rel: "noopener" }, t.sendWhatsapp);
     const next = h("ol", { className: "checklist next" }, t.joinNext.map(line => h("li", {}, line)));
-    peopleBox.append(h("div", { className: "card" }, note(t.joinLinkNote), code, url,
-      h("div", { className: "row wrap" }, button("patch main small", t.shareLink, () => core.shareLink(t), "share"), whatsapp,
-        button("patch quiet small", t.copyLink, () => core.copyLink(t))),
+    peopleBox.append(h("div", { className: "card" }, note(t.joinLinkNote), code,
+      h("div", { className: "row" }, button("patch main small", t.shareLink, shareJoin, "share")),
       h("h2", { className: "strong" }, t.joinNextTitle), next, h("div", { className: "row end" }, sure(t.newCode, core.newJoinCode))),
     h("h2", { className: "strong" }, t.waiting), waiting, none[0], h("h2", { className: "strong" }, t.volunteers), joined, none[1]);
     const person = m => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name), h("a", { className: "note", href: "tel:" + m.phone }, m.phone),
@@ -704,7 +702,7 @@ const screens = {
     // A new NGO's first steps, ticked off as they happen, and gone once all three are done.
     const started = o => {
       const steps = [[o.shelters.length > 0, t.startShelter, () => { sec = "shelters"; sel = null; paint(); form.hidden = false; open.hidden = true; shelterName.focus(); }],
-        [o.members.length > 0, t.startLink, () => core.shareLink(t)],
+        [o.members.length > 0, t.startLink, shareJoin],
         [o.members.some(m => m.status !== "pending"), t.startApprove, () => { sec = "people"; sel = null; paint(); }]];
       if (steps.every(([done]) => done)) return null;
       return h("div", { className: "card start" }, h("h2", { className: "strong" }, t.startTitle), h("ol", { className: "checklist" },
@@ -788,7 +786,6 @@ const screens = {
         peopleSeen = p;
         text(code, o.joinCode.replace(/^(.{4})/, "$1 "));
         text(url, core.joinLink());
-        whatsapp.href = core.whatsappLink(t);
         waiting.replaceChildren(...o.members.filter(m => m.status === "pending").map(person));
         joined.replaceChildren(...ours.map(person));
         [waiting, joined].forEach((list, i) => hide(none[i], list.children.length > 0));
@@ -1396,6 +1393,71 @@ const initial = () => S.name && (core.joined() || S.coordinator) ? [...S.name.tr
  * The profile: who you are, and the way between reporting someone, volunteering and an NGO's dashboard.
  * There is no switch on the screen: most people only ever do one of them.
  */
+// Apps a join link can go to, as round buttons: a mark drawn in each app's own colour.
+const APPS = [
+  ["WhatsApp", "#25D366", s => "https://wa.me/?text=" + encodeURIComponent(s.message),
+    "M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3zm0 1.8a7.2 7.2 0 1 1-3.7 13.4l-.3-.2-2.7.7.7-2.6-.2-.3A7.2 7.2 0 0 1 12 4.8zM9.2 7.6c-.2-.4-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.9 4.5 3.9 2.2.9 2.7.7 3.2.7.5 0 1.6-.7 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3l-1.9-.9c-.3-.1-.5-.1-.7.1l-.8 1c-.1.2-.3.2-.6.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.4-1.8-.1-.3 0-.4.1-.5l.4-.5.3-.4c.1-.2 0-.3 0-.5z"],
+  ["Telegram", "#2AABEE", s => `https://t.me/share/url?url=${encodeURIComponent(s.url)}&text=${encodeURIComponent(s.text)}`,
+    "M20.6 4.3 3.2 11c-.9.4-.9 1.3 0 1.6l4.4 1.4 1.7 5.3c.2.6.9.7 1.3.3l2.5-2.3 4.6 3.4c.6.4 1.3.1 1.5-.6l2.8-14.4c.2-.9-.6-1.6-1.4-1.4zM9.6 14.1l7.4-6.3-5.8 7.3-.3 3z"],
+  [null, "#1A73E8", s => "sms:?&body=" + encodeURIComponent(s.message),
+    "M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9.5L5 21.5V18a3 3 0 0 1-2-2.8V7a3 3 0 0 1 3-3z"],
+  [null, "#6C7A72", s => `mailto:?subject=${encodeURIComponent(s.title)}&body=${encodeURIComponent(s.message)}`,
+    "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm0 2.3v.3l8 5.1 8-5.1v-.3zm16 2.6-8 5.1-8-5.1V17h16z"],
+  ["Facebook", "#1877F2", s => "https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(s.url),
+    "M13.7 21v-7.4h2.5l.4-3h-2.9V8.8c0-.8.3-1.4 1.5-1.4h1.5V4.8c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.1H8.3v3h2.5V21z"],
+  ["X", "#000000", s => `https://x.com/intent/post?text=${encodeURIComponent(s.text)}&url=${encodeURIComponent(s.url)}`,
+    "M4 3.5h4.4l4 5.6 4.8-5.6h2.2l-6 7 6.6 9.5h-4.4l-4.3-6.1-5.3 6.1H3.8l6.6-7.6z"],
+];
+
+/**
+ * Sharing the join link, one way wherever it starts, as YouTube does: Android's share sheet inside the app, the
+ * phone's own share sheet in a phone's browser (every app on the phone), and on a computer a box with the apps
+ * people use and the link to copy.
+ */
+async function shareJoin() {
+  const s = core.joinShare(t);
+  if (window.RaatApp?.share) return window.RaatApp.share(s.title, s.message);
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try {
+      return await navigator.share({ title: s.title, text: s.text, url: s.url });
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  shareBox(s);
+}
+
+function shareBox(s) {
+  const el = h("dialog", { className: "sheet share", "aria-label": t.shareLink });
+  const shut = () => { el.close(); el.remove(); };
+  const app = ([name, colour, href, d], k) => {
+    const mark = h("i", { style: `--app:${colour}` });
+    mark.innerHTML = `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+    return h("a", { className: "app", href: href(s), target: "_blank", rel: "noopener" }, mark, h("span", {}, name ?? t.shareApps[k]));
+  };
+  const more = navigator.share && h("button", { type: "button", className: "app", onclick: () => navigator.share({ title: s.title, text: s.text, url: s.url }).catch(() => {}) },
+    h("i", { style: "--app:var(--seam)" }, icon("share", 28)), h("span", {}, t.shareMore));
+  const field = h("input", { value: s.url, readOnly: true, "aria-label": t.shareLink, onfocus: e => e.target.select() });
+  const copyBtn = button("patch quiet small", t.copyLink, async () => {
+    const ok = await core.copy(s.url), label = copyBtn.querySelector("span");
+    if (!ok) return field.focus(), core.set({ notice: "copyFailed" });
+    label.textContent = t.copyDone;
+    setTimeout(() => { label.textContent = t.copyLink; }, 2500);
+  });
+  el.append(
+    h("div", { className: "scroll" },
+      h("div", { className: "row between" }, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, t.shareLink),
+        h("button", { type: "button", className: "x", "aria-label": t.close, onclick: shut }, icon("close", 24))),
+      note(t.shareBoxNote(S.org.name)),
+      h("div", { className: "apps" }, ...APPS.map(app), more),
+      h("div", { className: "linkbox" }, field, copyBtn),
+      h("p", { className: "note" }, t.shareCodeNote, " ", h("b", { className: "pink" }, s.code))));
+  el.addEventListener("cancel", e => { e.preventDefault(); shut(); });
+  el.addEventListener("click", e => { if (e.target === el) shut(); });
+  document.body.append(el);
+  el.showModal();
+}
+
 function profile() {
   const el = h("dialog", { className: "sheet", "aria-label": t.profile });
   const shut = () => { el.close(); el.remove(); };
