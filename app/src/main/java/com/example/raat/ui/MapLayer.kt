@@ -2,6 +2,7 @@ package com.example.raat.ui
 
 import android.annotation.SuppressLint
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -35,7 +36,12 @@ fun MapLayer(state: String, shown: Boolean, modifier: Modifier, failed: () -> Un
     var ready by remember { mutableStateOf(false) }
     AndroidView(
         factory = { ctx ->
+            // In debug builds the page can be inspected from a computer, at chrome://inspect.
+            WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
             WebView(ctx).apply {
+                // Fill the space Compose gives it. Left at wrap-content, a WebView makes its page 0 tall, so a
+                // page sized to 100% of the screen, like the map, draws nothing.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(Pine.toArgb())
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
