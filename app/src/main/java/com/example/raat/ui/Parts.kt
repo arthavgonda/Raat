@@ -74,6 +74,7 @@ object Glyph {
     val Stop = icon("stop", "M6,6h12v12H6z")
     val Back = icon("back", "M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z")
     val Route = icon("route", "M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3 0.71,-0.71z")
+    val Keyboard = icon("keyboard", "M20,5H4c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2V8zM11,11h2v2h-2v-2zM8,8h2v2H8V8zM8,11h2v2H8v-2zM7,13H5v-2h2v2zM7,10H5V8h2v2zM16,17H8v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2V8h2v2zM19,13h-2v-2h2v2zM19,10h-2V8h2v2z")
 }
 
 /** Content that scrolls when it must, with the actions pinned where a thumb reaches. */

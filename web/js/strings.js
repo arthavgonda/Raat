@@ -21,6 +21,9 @@ const en = {
   askTitle: "Someone out\nin the cold?",
   askBody: "Say what you see. Raat finds a volunteer with a blanket and tells you when they arrive.",
   tapToSpeak: "Tap and speak", typeInstead: "Type instead", typeHint: "Where are they, and how do they look?",
+  // On the map
+  mapHere: "Help comes here", mapAsking: "Asking volunteers", mapComing: n => `Help in ${n} min`, mapThere: "Help is there",
+  mapYou: "You", mapArea: "Somewhere here", mapPerson: "They are here", mapReach: km => `You can be asked up to ${km} km away`,
   send: "Send", cancel: "Cancel", sendNow: "Stop and send",
   listening: "Listening", sayThis: ["Where exactly are they?", "How many people?", "Are they awake? Shivering?"],
   locating: "Finding your location", locationNeeded: "Raat needs your location", turnOn: "Turn on",
@@ -168,6 +171,8 @@ const hi = {
   askTitle: "कोई ठंड में\nबाहर है?",
   askBody: "जो दिख रहा है, बोलिए। हम कंबल लेकर किसी को भेजेंगे और पहुँचने पर आपको बताएँगे।",
   tapToSpeak: "दबाकर बोलिए", typeInstead: "लिखकर बताएँ", typeHint: "वे कहाँ हैं और कैसे दिख रहे हैं?",
+  mapHere: "मदद यहाँ आएगी", mapAsking: "स्वयंसेवकों से पूछ रहे हैं", mapComing: n => `${n} मिनट में मदद`, mapThere: "मदद पहुँच गई",
+  mapYou: "आप", mapArea: "इसी इलाके में", mapPerson: "वे यहाँ हैं", mapReach: km => `${km} किमी तक की सूचना आपको मिल सकती है`,
   send: "भेजें", cancel: "रद्द करें", sendNow: "रोकें और भेजें",
   listening: "सुन रहे हैं", sayThis: ["वे ठीक कहाँ हैं?", "कितने लोग हैं?", "जाग रहे हैं? काँप रहे हैं?"],
   locating: "आपकी जगह ढूँढ रहे हैं", locationNeeded: "आपकी लोकेशन चाहिए", turnOn: "चालू करें",

@@ -32,11 +32,23 @@ header { position: fixed; z-index: 2; inset: 0 0 auto; display: flex; justify-co
 .label::after, .patch.main::after { content: ""; position: absolute; inset: 4px; border: 1.6px dashed var(--rani); border-radius: 10px; pointer-events: none; }
 .label.light::after { border-color: color-mix(in srgb, var(--pine) 50%, transparent); }
 header .ends { display: flex; gap: 8px; }
-.label.switch { padding: 0 16px; font: 700 17px/22px Anek, sans-serif; }
-.menu { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 56px); right: 16px; min-width: 210px; padding: 6px; border-radius: 18px;
-  display: flex; flex-direction: column; background: var(--fir); box-shadow: 0 14px 36px rgb(0 0 0 / .4); pointer-events: auto; animation: in .15s; }
-.menu button { min-height: 48px; padding: 0 14px; border-radius: 12px; text-align: left; font-weight: 700; }
-.menu button[aria-current=true] { color: var(--rani); }
+header .ends { min-width: 0; }
+/* Report and Volunteer side by side, the one you are on in wool. */
+.seg { display: flex; min-width: 0; height: 48px; padding: 4px; gap: 2px; border-radius: 14px; background: var(--pine); box-shadow: inset 0 0 0 1.6px var(--seam); pointer-events: auto; }
+.seg button { min-width: 0; padding: 0 13px; border-radius: 10px; font: 700 16px/20px Anek, sans-serif; color: var(--lichen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background-color .2s, color .2s; }
+.seg button[aria-pressed=true] { background: var(--wool); color: var(--pine); }
+@media (max-width: 419px) {
+  header:has(.seg:not([hidden])) #name { display: none; }
+  header:has(.seg:not([hidden])) .ends { flex: 1; justify-content: space-between; }
+}
+
+/* The map, where the blanket would hang. On a phone the screen sits over its lower edge like a sheet. */
+#map { position: fixed; z-index: 0; inset: 0 0 auto; background: var(--fir); }
+#map[hidden] { display: none; }
+body.mapped main { pointer-events: none; }
+body.mapped #screen, body.mapped #notice { pointer-events: auto; }
+body.sheet #screen { background: var(--pine); border-radius: 26px 26px 0 0; box-shadow: 0 -12px 32px rgb(0 0 0 / .45); padding-top: 20px; }
 
 main { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; padding: calc(var(--clear)) 0 env(safe-area-inset-bottom); transition: padding-top .55s var(--spring); }
 #screen { flex: 1; min-height: 0; }
@@ -238,6 +250,7 @@ noscript { position: fixed; inset: auto 0 0; z-index: 3; padding: 24px; backgrou
   .speak, .between:has(.clock) { flex-direction: row-reverse; justify-content: flex-end; gap: 28px; }
   /* The dashboard takes the whole window: panel, map, and what needs a person. */
   body.ngo main { width: auto; margin: 0; padding: 74px 20px 16px; }
+  #map { inset: 0 auto 0 0; width: 52vw; height: auto; border-radius: 0 28px 28px 0; overflow: hidden; }
   body.ngo .page { max-height: none; padding: 0; animation: none; }
   body.ngo .top { flex: 1; height: 100%; overflow: hidden; padding: 0; margin: 0; -webkit-mask: none; mask: none; }
   body.ngo .bottom { display: none; }

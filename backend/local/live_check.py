@@ -79,7 +79,11 @@ def main(recording):
         offer = until("both volunteers' phones buzz together", lambda: call("GET", "/duty", far)["offer"] and call("GET", "/duty", near)["offer"], 120)
         say("  says:", offer["summaryEn"], "|", offer["summaryHi"], "|", offer["urgency"], "| asked together:", offer.get("askedTogether"))
         assert "callbackPhones" not in offer, "an offer must not carry the reporter's number"
+        assert "lat" not in offer and offer["area"]["radiusM"] > 0, "an offer shows only roughly where"
+        say("  the offer's map shows a circle", offer["area"]["radiusM"], "m around a nearby point, not the spot")
         job = call("POST", f"/jobs/{rep}/accept", far)["job"]
+        say("the volunteer's streets from Amazon Location:", len(job["route"] or []), "points")
+        assert job["route"] and len(job["route"]) > 1, "accepting should fetch the route"
         say("the further volunteer taps first and gets it, with the reporter's number:", job["callbackPhones"])
         assert job["callbackPhones"] == [number], job["callbackPhones"]
         until("the other volunteer's request goes away", lambda: not call("GET", "/duty", near)["offer"], 30)

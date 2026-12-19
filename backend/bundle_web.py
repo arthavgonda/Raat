@@ -1,7 +1,9 @@
 """Packs ../web into one page, so a slow phone makes one request. No Node needed."""
 import base64
+import json
 import gzip
 import hashlib
+import os
 import pathlib
 import re
 import shutil
@@ -12,6 +14,15 @@ OUT = HERE / "build" / "site"
 LATER = ["sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"]  # fetched from /web/ when needed
 # Fetched only by volunteer screens, stored compressed: the player is 168 KB, about 47 KB gzipped.
 SCENES = sorted((WEB / "lottie").glob("*.json"))
+# Put into the page here, never into git: backend/.mapbox-token, or MAPBOX_TOKEN. Without one there is no map.
+TOKEN_FILE = HERE / ".mapbox-token"
+
+
+def mapbox_token():
+    token = os.environ.get("MAPBOX_TOKEN") or (TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else "")
+    if token and not token.startswith("pk."):
+        raise SystemExit("bundle_web: the Mapbox token must be a public one, starting pk.")
+    return token
 
 
 def replace(text, old, new):
@@ -51,6 +62,7 @@ def script():
     add("app.js")
     js = replace('"use strict";\n' + "\n".join(parts), 'register("sw.js")', 'register("web/sw.js", { scope: "/" })')
     js = replace(js, '"vendor/lottie_light.min.js"', '"web/lottie.js"')
+    js = replace(js, '"__MAPBOX_TOKEN__"', json.dumps(mapbox_token()))
     return replace(js, "`lottie/${name}.json`", "`web/${name}.json`")
 
 
@@ -76,7 +88,8 @@ def main():
     page = replace(page, '<script type="module" src="js/app.js"></script>\n', "")
     page = replace(page, "</body>", f"<script>{js}</script>\n</body>")
     digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
-    page = replace(page, "default-src 'self';", f"default-src 'self'; script-src 'self' 'sha256-{digest}'; worker-src 'self'; font-src 'self' data:;")
+    page = replace(page, "script-src 'self' https://api.mapbox.com;", f"script-src 'self' 'sha256-{digest}' https://api.mapbox.com;")
+    page = replace(page, "default-src 'self';", "default-src 'self'; font-src 'self' data:;")
     page = replace(page, 'href="manifest', 'href="web/manifest')
     page = replace(page, 'href="icon-', 'href="web/icon-')
     for name in LATER:
@@ -85,6 +98,10 @@ def main():
     shutil.copy(WEB / "vendor" / "lottie-web-LICENSE.md", files / "lottie-web-LICENSE.txt")
     for scene in SCENES:
         (files / scene.name).write_bytes(gzip.compress(scene.read_bytes(), 9, mtime=0))
+    # The map on a page of its own, for the Android app: /web/map.html, /web/mappage.js, /web/map.js.
+    (files / "map.html").write_text(replace((WEB / "map.html").read_text(), 'src="js/mappage.js"', 'src="mappage.js"'))
+    shutil.copy(WEB / "js" / "mappage.js", files)
+    (files / "map.js").write_text(replace((WEB / "js" / "map.js").read_text(), '"__MAPBOX_TOKEN__"', json.dumps(mapbox_token())))
     manifest = files / "manifest.webmanifest"
     manifest.write_text(replace(manifest.read_text(), '"start_url": "./"', '"start_url": "/"'))
 

@@ -14,7 +14,10 @@ def handler(evt, _ctx=None):
     if name not in FILES or name == "etag":
         return {"statusCode": 404, "body": ""}
     headers = {"content-type": TYPES[name.rsplit(".", 1)[-1]], "x-content-type-options": "nosniff",
-               "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+               "x-frame-options": "DENY",
+               # The origin alone, never a path (a coordinator's link carries a secret), so a Mapbox token
+               # restricted to this site still works.
+               "referrer-policy": "strict-origin",
                "strict-transport-security": "max-age=31536000", "cache-control": "public, max-age=86400"}
     if name.endswith("woff2"):
         headers["cache-control"] = "public, max-age=31536000, immutable"

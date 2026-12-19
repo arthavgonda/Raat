@@ -2,6 +2,7 @@
 // restarts while a report moves along. The same screens as ui/ReportScreens.kt and VolunteerScreens.kt.
 import * as core from "./core.js";
 import { HEM, House, ROWS, WEAVE_ROWS, fromId, fromVoice } from "./knit.js";
+import { createMap, hasMap } from "./map.js";
 import { Stage, isCalm, yarnBall } from "./stage.js";
 import { words } from "./strings.js";
 
@@ -26,6 +27,7 @@ function h(tag, props = {}, ...children) {
 const ICONS = {
   mic: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z",
   call: "M6.62 10.79a15.1 15.1 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1A17 17 0 0 1 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
+  keyboard: "M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z",
   pin: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.500a2.500 2.500 0 0 1 0 5z",
   plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z", minus: "M19 13H5v-2h14z", play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z",
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z",
@@ -302,20 +304,21 @@ const screens = {
   ask() {
     const pin = h("p", { className: "place" }, icon("pin", 20)), where = h("span"), allow = quiet(t.turnOn, core.locate);
     pin.append(where, allow);
-    const [ball, yarn] = ballButton("mic", t.tapToSpeak, core.speak);
-    yarn.spin = .1;
     const field = h("textarea", { maxLength: 600, rows: 5, placeholder: t.typeHint, "aria-label": t.typeHint, oninput: () => { send.disabled = !field.value.trim(); } });
     const send = main(t.send, () => core.sendText(field.value));
     send.disabled = true;
     const about = body(t.askBody, "soft"), mic = note(t.micNeeded, "warn");
     const typed = h("div", { className: "stack" }, send, link(t.cancel, () => core.set({ typing: false })));
-    const spoken = h("div", { className: "stack" },
-      h("div", { className: "speak" }, h("div", {}, h("p", { className: "mid" }, t.tapToSpeak), link(t.typeInstead, () => { core.set({ typing: true }); field.focus(); })), ball),
+    const speak = main(t.tapToSpeak, core.speak, "mic");
+    speak.classList.add("tall");
+    const spoken = h("div", { className: "stack" }, speak, quiet(t.typeInstead, () => { core.set({ typing: true }); field.focus(); }, "keyboard"),
       rule(), emergencyBar());
+    const small = short() || mapped;
     return {
-      top: [rising(short() ? t.askTitle.replace("\n", " ") : t.askTitle, short() ? "mid" : "big"), about, pin, field, mic], bottom: [typed, spoken],
+      top: [rising(small ? t.askTitle.replace("\n", " ") : t.askTitle, small ? "mid" : "big"), about, pin, field, mic], bottom: [typed, spoken],
       update() {
-        hide(about, S.typing || short()); hide(field, !S.typing); hide(typed, !S.typing); hide(spoken, S.typing);
+        hide(about, S.typing || short());
+        speak.disabled = S.busy; hide(field, !S.typing); hide(typed, !S.typing); hide(spoken, S.typing);
         hide(mic, !S.micDenied || S.typing);
         text(where, S.place ? `${t.yourPlace}, ${t.accurateTo(S.place.accuracy)}` : S.blocked ? t.locationBlocked : S.locating ? t.locating : t.locationNeeded);
         pin.classList.toggle("found", !!S.place);
@@ -677,7 +680,7 @@ const screens = {
   offer() {
     const o = S.duty.offer, left = rolling("mid"), ball = yarnBall(80, true), far = t.away(o.distanceM), eta = rolling("huge pink");
     ball.spin = .9;
-    stage.ball = ball.canvas;
+    if (!mapped) stage.ball = ball.canvas;
     const yes = main(t.accept, core.accept), no = link(t.decline, core.decline);
     yes.classList.add("tall");
     if (o.etaMin) eta.put(o.etaMin);
@@ -938,21 +941,65 @@ function scene(here) {
   }
 }
 
+// ------------------------------------------------------------ the map ---
+
+// Mapbox draws it, tilted at night with buildings in 3D; a volunteer's streets come from Amazon Location.
+// With no token, or if it cannot load, the blanket stays where the map would be.
+let mapView = null, mapFailed = false, mapped = false;
+const MAPPED = ["ask", "track", "duty", "offer", "job"];
+const point = p => ({ lat: +p.lat, lng: +p.lng });
+
+/** What the map shows on this screen, or null for the blanket. */
+function mapState(here) {
+  const me = S.place && { ...point(S.place), label: t.mapYou };
+  if (here === "ask") {
+    if (!S.place) return null;
+    return { spot: { ...point(S.place), label: t.mapHere }, area: S.place.accuracy > 30 ? { ...point(S.place), radiusM: S.place.accuracy } : null };
+  }
+  if (here === "track") {
+    const r = S.report, asking = ["RECEIVED", "DISPATCHING", "OFFERED"].includes(r.status), n = r.status === "CLAIMED" ? minutesLeft(r) : 0;
+    const label = asking ? t.mapAsking : n >= 1 ? t.mapComing(n) : ["ARRIVED", "RESOLVED"].includes(r.status) ? t.mapThere : t.mapHere;
+    return { spot: { ...point(r), label, asking } };
+  }
+  if (here === "duty") return S.duty.onDuty && me ? { me, reach: { ...point(S.place), km: S.duty.reachKm ?? 15 } } : null;
+  if (here === "offer") {
+    const a = S.duty.offer.area;
+    return a ? { me, area: { ...a, label: t.mapArea }, showLine: !!me } : null;
+  }
+  if (here === "job") {
+    const j = S.duty.job, sh = j.shelter;
+    return { me, spot: { ...point(j), label: t.mapPerson }, shelter: sh && { ...point(sh), label: S.lang === "hi" ? sh.nameHi : sh.name },
+      route: j.route, showLine: !!me };
+  }
+  return null;
+}
+
 function draw() {
   t = words[S.lang];
   if (S.duty.job?.status !== "ARRIVED") beds = false;
   const here = where(), j = S.duty.job, o = S.duty.offer;
+  const mapAt = !mapFailed && hasMap() && MAPPED.includes(here) ? mapState(here) : null;
+  mapped = !!mapAt;
   if (here !== "setup" && !S.setup) { setupAt = null; setupJoined = false; permAt = 0; permsAsking = null; }
   if (here === "setup" && setupAt >= setupPages().length) {
     setupAt = null; setupJoined = false; permAt = 0; permsAsking = null;
     return core.finishSetup();
   }
   if (here === "setup" && STEPS[setupAt] !== "permissions") { permAt = 0; permsAsking = null; }
-  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, permAt, S.joinCode, S.joinOrg], here === "first" && firstAt, here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
+  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, permAt, S.joinCode, S.joinOrg], here === "first" && firstAt, here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide, mapped,
     here === "job" && [j.id, j.status, j.shelter?.name, j.reports, j.callbackPhones?.join()], here === "emergency" && S.report.id].join("|");
-  const look = scene(here);
+  const look = mapped ? { ...scene(here), visible: 0, space: 0 } : scene(here);
   stage.show(look);
-  document.documentElement.style.setProperty("--clear", Math.max(64, stage.wide ? 64 : stage.height * (look.space ?? look.visible ?? 1) + 4) + "px");
+  const mapHeight = Math.round(innerHeight * (S.typing ? .26 : short() ? .4 : .46));
+  document.documentElement.style.setProperty("--clear", (mapped && !stage.wide ? mapHeight - 22
+    : Math.max(64, stage.wide ? 64 : stage.height * (look.space ?? look.visible ?? 1) + 4)) + "px");
+  const box = $("map");
+  box.style.height = stage.wide ? "" : mapHeight + "px";
+  hide(box, !mapped);
+  if (mapped) {
+    mapView ??= createMap(box, () => { mapFailed = true; draw(); });
+    mapView?.show({ ...mapAt, top: 56, bottom: stage.wide ? 0 : 22 });
+  }
   if (open?.key !== key) {
     stage.ball = null;
     playing.forEach(a => a.destroy());
@@ -967,11 +1014,13 @@ function draw() {
     document.documentElement.lang = S.lang;
     document.title = t.name;
     document.body.className = here;
+    document.body.classList.toggle("mapped", mapped);
+    document.body.classList.toggle("sheet", mapped && !stage.wide);
     text($("name"), t.name);
     text($("language"), t.other);
     $("language").lang = S.lang === "hi" ? "en" : "hi";
-    $("modes").replaceChildren(...core.modes().map(m => h("button", { type: "button", role: "menuitem", "aria-current": String(m === mode()),
-      onclick: () => { $("modes").hidden = true; core.openTab(m); } }, t.modes[m])));
+    $("seg").replaceChildren(...core.modes().map(m => h("button", { type: "button", "aria-pressed": String(m === mode()),
+      onclick: () => { if (m !== mode()) core.openTab(m); } }, t.modeShort[m])));
   }
   open.update?.();
   open.fade();
@@ -981,13 +1030,8 @@ function draw() {
   const notice = S.notice && !["badInvite", "badPhone"].includes(S.notice) ? t[S.notice] : "";
   text($("notice"), notice);
   hide($("notice"), !notice);
-  // One switch instead of tabs: to the other side when there are two, a short menu when there are three.
-  const others = core.modes().filter(m => m !== mode()), switcher = $("mode");
-  hide(switcher, ["offer", "listen", "send", "emergency", "first"].includes(here));
-  text(switcher, others.length === 1 ? t.modes[others[0]] : `${t.modeShort[mode()]} ▾`);
-  switcher.setAttribute("aria-haspopup", String(others.length > 1));
-  switcher.setAttribute("aria-expanded", String(!$("modes").hidden));
-  if (switcher.hidden) $("modes").hidden = true;
+  // Both sides, always named, with the one you are on lit. Hidden while one thing needs all the attention.
+  hide($("seg"), ["offer", "listen", "send", "emergency", "first"].includes(here));
   core.attend(t);
   // Put off with "Later": asked again next visit if something needed is still missing.
   const due = !putOff && (here === "duty" || here === "pending") && core.popUpDue();
@@ -998,14 +1042,6 @@ function draw() {
 
 $("language").onclick = () => core.setLang(S.lang === "hi" ? "en" : "hi");
 $("notice").onclick = () => core.set({ notice: null });
-$("mode").onclick = () => {
-  const others = core.modes().filter(m => m !== mode());
-  if (others.length === 1) return core.openTab(others[0]);
-  $("modes").hidden = !$("modes").hidden;
-  draw();
-};
-addEventListener("click", e => { if (!$("modes").hidden && !e.target.closest("#modes, #mode")) { $("modes").hidden = true; draw(); } });
-addEventListener("keydown", e => { if (e.key === "Escape" && !$("modes").hidden) { $("modes").hidden = true; $("mode").focus(); draw(); } });
 core.onChange(draw);
 addEventListener("resize", draw);
 document.fonts?.ready.then(draw);

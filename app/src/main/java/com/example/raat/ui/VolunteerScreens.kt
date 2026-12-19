@@ -187,7 +187,7 @@ fun DutyScreen(d: Duty, busy: Boolean, go: VolunteerActions, org: String = "") {
 }
 
 @Composable
-fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions) {
+fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions, tied: Boolean = true) {
     val s = LocalStrings.current
     val type = MaterialTheme.typography
     val clock = LocalNow.current
@@ -215,7 +215,7 @@ fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions) {
             }
             // The yarn pulled out of the blanket winds up here while the seconds run down.
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                YarnBall(80.dp, spin = .9f, tied = true)
+                YarnBall(80.dp, spin = .9f, tied = tied)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Rolling(left, type.headlineMedium, color = if (left <= 10) Haldi else Wool)
                     Text(s.seconds, Modifier.padding(start = 5.dp), color = Lichen, style = type.bodyMedium)

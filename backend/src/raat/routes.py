@@ -32,6 +32,34 @@ def add_etas(lat, lng, people):
     return sorted(people, key=lambda p: p["etaMin"])
 
 
+# Amazon Location has no bicycle mode: a cyclist goes where a walker can.
+ROUTE_MODES = {"foot": "Pedestrian", "cycle": "Pedestrian", "bike": "Scooter", "car": "Car"}
+
+
+def thin(points, most=300):
+    """Every nth point, keeping the last, so a long route stays small on the item and on the phone."""
+    if len(points) <= most:
+        return points
+    step = -(-len(points) // most)
+    return points[::step] + ([points[-1]] if (len(points) - 1) % step else [])
+
+
+def route_line(from_lat, from_lng, lat, lng, travel=None):
+    """The streets from the volunteer to the person, as [lng, lat] points for the map. None if unknown."""
+    if not config.USE_LOCATION or not spend.allowed():
+        return None
+    try:
+        legs = boto3.client("geo-routes").calculate_routes(
+            Origin=[float(from_lng), float(from_lat)], Destination=[float(lng), float(lat)],
+            TravelMode=ROUTE_MODES.get(travel or "", "Scooter"), LegGeometryFormat="Simple")["Routes"][0]["Legs"]
+        spend.add("location", spend.ROUTE)
+        points = [p for leg in legs for p in leg["Geometry"]["LineString"]]
+        return thin([[round(x, 5), round(y, 5)] for x, y in points]) or None
+    except Exception:
+        log.exception("route failed, the map draws a straight line")
+        return None
+
+
 def place_name(lat, lng):
     """A short address for someone whose browser could not name the place. Empty if unknown."""
     if not config.USE_LOCATION or not spend.allowed():

@@ -96,6 +96,8 @@ private fun ballSize() = if (compact()) 88.dp else 124.dp
 @Composable
 fun AskScreen(
     place: Place?, locationOn: Boolean, micDenied: Boolean, typing: Boolean, setTyping: (Boolean) -> Unit, go: ReportActions,
+    /** Under a map, where the title takes one line. */
+    small: Boolean = false,
 ) {
     val s = LocalStrings.current
     val type = MaterialTheme.typography
@@ -105,18 +107,14 @@ fun AskScreen(
             MainButton(s.send, { go.sendText(text) }, enabled = text.isNotBlank())
             LinkButton(s.cancel, { setTyping(false) })
         } else {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.tapToSpeak, style = type.headlineMedium)
-                    LinkButton(s.typeInstead, { setTyping(true) })
-                }
-                YarnBall(ballSize(), icon = Glyph.Mic, label = s.tapToSpeak, spin = .1f, onClick = go::speak)
-            }
+            // The one thing to do, across the whole width; typing is the second way.
+            MainButton(s.tapToSpeak, go::speak, Modifier.heightIn(min = 76.dp), icon = Glyph.Mic)
+            QuietButton(s.typeInstead, { setTyping(true) }, Modifier.fillMaxWidth(), icon = Glyph.Keyboard)
             StitchRule()
             EmergencyBar(go::call112)
         }
     }) {
-        Rising(if (compact()) s.askTitle.replace('\n', ' ') else s.askTitle, if (compact()) type.headlineMedium else type.displaySmall)
+        Rising(if (compact() || small) s.askTitle.replace('\n', ' ') else s.askTitle, if (compact() || small) type.headlineMedium else type.displaySmall)
         if (!typing && !compact()) Text(s.askBody, color = Lichen, style = type.bodyLarge)
         LocationLine(place, locationOn, go::turnOnLocation)
         if (typing) OutlinedTextField(

@@ -5,3 +5,4 @@ __pycache__/
 .pytest_cache/
 .alert-email
 .raat-coordinator-link
+.mapbox-token

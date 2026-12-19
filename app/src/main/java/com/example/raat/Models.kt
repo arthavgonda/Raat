@@ -48,7 +48,11 @@ data class Offer(
     /** How many nearby were asked at once, this volunteer included. */
     val askedTogether: Int = 1,
     val said: Said = Said(people),
+    /** Roughly where, for the map: the exact spot comes with the job, once they say yes. */
+    val area: Area? = null,
 )
+
+data class Area(val lat: Double, val lng: Double, val radiusM: Int)
 
 /** How many, and in what state, as the reporter said it. tags are codes; Strings names them. */
 data class Said(val people: Int = 1, val peopleSaid: Boolean = true, val tags: List<String> = emptyList())
@@ -80,6 +84,8 @@ data class Job(
     val said: Said = Said(people),
     /** Numbers the people who reported it left, so the volunteer can call if they can't find the person. */
     val callbackPhones: List<String> = emptyList(),
+    /** The streets from where they said yes, from Amazon Location, as [lng, lat]. Empty: a straight line. */
+    val route: List<List<Double>> = emptyList(),
 )
 
 data class Duty(
@@ -91,6 +97,8 @@ data class Duty(
     val pollAfter: Int = 10,
     /** "taken": this volunteer was asked with others, and one of them is going. */
     val notice: String = "",
+    /** How far away they may be asked, drawn as a circle on the duty map. */
+    val reachKm: Int = 15,
 )
 
 data class Place(val lat: Double, val lng: Double, val accuracy: Int, val label: String = "")
@@ -146,6 +154,9 @@ fun parseJob(o: JSONObject) = Job(
     audioUrl = o.str("audioUrl").ifEmpty { null },
     said = o.said(),
     callbackPhones = o.optJSONArray("callbackPhones")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
+    route = o.optJSONArray("route")?.let { a ->
+        List(a.length()) { i -> a.optJSONArray(i)?.let { p -> listOf(p.optDouble(0), p.optDouble(1)) } }.filterNotNull()
+    }.orEmpty(),
 )
 
 /** A number as the server keeps it, the way people write it: 98111 22333, or +91 98111 22333. */
@@ -175,9 +186,11 @@ fun parseDuty(o: JSONObject, now: Long) = Duty(
             askedTogether = it.optInt("askedTogether", 1),
             expiresAt = now + it.optLong("secondsLeft") * 1000,
             said = it.said(),
+            area = it.obj("area")?.let { a -> Area(a.optDouble("lat"), a.optDouble("lng"), a.optInt("radiusM", 450)) },
         )
     },
     job = o.obj("job")?.let(::parseJob),
     pollAfter = o.optInt("pollAfter", 10),
     notice = o.str("notice"),
+    reachKm = o.optInt("reachKm", 15),
 )

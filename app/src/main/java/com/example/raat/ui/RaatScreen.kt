@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,8 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import org.json.JSONArray
+import org.json.JSONObject
 import com.example.raat.Draft
 import com.example.raat.Lang
 import com.example.raat.LocalLang
@@ -53,13 +57,16 @@ import com.example.raat.Place
 import com.example.raat.Recorder
 import com.example.raat.ReportView
 import com.example.raat.State
+import com.example.raat.Strings
 import com.example.raat.WEAVE_ROWS
+import com.example.raat.minutesLeft
 import com.example.raat.stringsFor
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Pine
 import com.example.raat.ui.theme.Rani
+import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Siren
 import com.example.raat.ui.theme.Wool
 import kotlin.math.exp
@@ -117,6 +124,42 @@ private fun scene(at: At, s: State, typing: Boolean): Scene = when (at) {
     At.DUTY -> Scene(Pattern.House, dye = if (s.duty.onDuty) 1f else 0f, wind = if (s.duty.onDuty) 1f else .35f)
 }
 
+/**
+ * What the map shows on this screen, as web/map.html takes it, or null for the blanket. The same as the
+ * web app's: the reporter sees where help comes and whether it is on its way, never the volunteer; a
+ * volunteer sees how far they may be asked, then only roughly where, then the exact spot and the streets.
+ */
+private fun mapState(at: At, s: State, place: Place?, typing: Boolean, t: Strings, now: Long): JSONObject? {
+    fun pt(lat: Double, lng: Double, label: String? = null) = JSONObject().put("lat", lat).put("lng", lng).apply { label?.let { put("label", it) } }
+    val me = place?.let { pt(it.lat, it.lng, t.mapYou) }
+    return when (at) {
+        At.ASK -> if (place == null || typing) null else JSONObject().put("spot", pt(place.lat, place.lng, t.mapHere))
+            .apply { if (place.accuracy > 30) put("area", pt(place.lat, place.lng).put("radiusM", place.accuracy)) }
+        At.TRACK -> s.report?.let { r ->
+            val asking = r.status == "RECEIVED" || r.status == "DISPATCHING" || r.status == "OFFERED"
+            val n = if (r.status == "CLAIMED") minutesLeft(r, now) else 0
+            val label = when {
+                asking -> t.mapAsking
+                n >= 1 -> t.mapComing(n)
+                r.status == "ARRIVED" || r.status == "RESOLVED" -> t.mapThere
+                else -> t.mapHere
+            }
+            JSONObject().put("spot", pt(r.lat, r.lng, label).put("asking", asking))
+        }
+        At.DUTY -> if (s.duty.onDuty && place != null) JSONObject().put("me", me).put("reach", pt(place.lat, place.lng).put("km", s.duty.reachKm)) else null
+        At.OFFER -> s.duty.offer?.area?.let { a ->
+            JSONObject().putOpt("me", me).put("area", pt(a.lat, a.lng, t.mapArea).put("radiusM", a.radiusM)).put("showLine", me != null)
+        }
+        At.JOB -> s.duty.job?.let { j ->
+            JSONObject().putOpt("me", me).put("spot", pt(j.lat, j.lng, t.mapPerson))
+                .putOpt("shelter", j.shelter?.let { sh -> pt(sh.lat, sh.lng, if (s.lang == Lang.HI) sh.nameHi else sh.name) })
+                .putOpt("route", j.route.takeIf { it.size > 1 }?.let { r -> JSONArray(r.map { JSONArray(it) }) })
+                .put("showLine", me != null)
+        }
+        else -> null
+    }
+}
+
 /** How much of the reporter's blanket is knitted. Creeps on while waiting; whole when help is there. */
 private fun progress(r: ReportView, now: Long): Float {
     val asked = r.timeline.count { it.code == "OFFERED" }
@@ -139,6 +182,8 @@ fun RaatScreen(
     volunteering: Boolean, setVolunteering: (Boolean) -> Unit, go: Actions, perms: Perms = Perms(),
     /** Which first-open page to start on; only pictures of the screens start past the first. */
     startPage: Int = FIRST_WELCOME,
+    /** Off only in pictures of the screens, which cannot draw a web page. */
+    maps: Boolean = true,
 ) = CompositionLocalProvider(LocalStrings provides stringsFor(state.lang), LocalLang provides state.lang) {
     val here = at(state, volunteering)
     // Put off with "Later": asked again next time the app opens, if something needed is still missing.
@@ -147,24 +192,41 @@ fun RaatScreen(
     val popUp = !later && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
     var typing by rememberSaveable { mutableStateOf(false) }
     val ground by animateColorAsState(if (here == At.EMERGENCY) Siren else Pine, tween(350), label = "ground")
-    val scene = scene(here, state, typing)
+    // The map where the blanket would hang, on the screens where where matters. If it cannot be drawn,
+    // the blanket comes back.
+    var mapFailed by rememberSaveable { mutableStateOf(false) }
+    val mapAt = if (maps && !mapFailed) mapState(here, state, place, typing, stringsFor(state.lang), LocalNow.current()) else null
+    var mapUsed by rememberSaveable { mutableStateOf(false) }
+    if (mapAt != null) mapUsed = true
+    val mapped = mapAt != null
+    val scene = scene(here, state, typing).let { if (mapped) Scene(it.pattern, it.rows, visible = 0f, space = 0f) else it }
     // Each step of a job or report stirs the cloth.
     val change = listOf(here, state.report?.status, state.duty.job?.status, state.duty.onDuty)
+    val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val mapHeight = (LocalConfiguration.current.screenHeightDp * if (LocalConfiguration.current.screenHeightDp < 700) .4f else .44f).dp + status
     Surface(color = ground, contentColor = Wool) { Box {
+        // Kept once loaded, and hidden off the map screens, so going back to one is instant.
+        if (mapUsed) MapLayer(
+            (mapAt ?: JSONObject()).put("top", status.value + 56).put("bottom", 22).toString(), mapped,
+            Modifier.fillMaxWidth().height(mapHeight),
+        ) { mapFailed = true }
         BlanketHost(scene, change) { blanket ->
-            val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-            val clear by animateDpAsState(max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear")
+            val clear by animateDpAsState(
+                if (mapped) mapHeight - status - 22.dp else max(64.dp, blanket.height * scene.space - status + 4.dp), spring(.82f, 170f), label = "clear",
+            )
             Column(Modifier.safeDrawingPadding().imePadding()) {
-                // One switch to the other side, in place of tabs: the screen below gets the room.
+                // Both sides named, the one you are on lit. Hidden while one thing needs all the attention.
                 val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST
-                Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, volunteering.takeIf { switching }) { setVolunteering(!volunteering) } }
+                Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, volunteering.takeIf { switching }, setVolunteering) }
+                // Over the map's lower edge, like a sheet.
+                Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground).padding(top = 12.dp) else Modifier)) {
                 state.notice?.let { NoticeBar(it, go::dismissNotice) }
                 AnimatedContent(
                     here to state, Modifier.weight(1f), contentKey = { it.first }, label = "screen",
                     transitionSpec = { fadeIn(tween(220, 90)) togetherWith fadeOut(tween(110)) using SizeTransform(clip = false) },
                 ) { (screen, s) ->
                     when (screen) {
-                        At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go) }
+                        At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go, tied = !mapped) }
                         At.LISTEN -> (s.draft as? Draft.Recording)?.let { ListeningScreen(it, go) }
                         At.SEND -> SendingScreen()
                         At.FIRST -> FirstRun(firstPage, { firstPage = it }, perms, go) { firstPage = FIRST_CHOICE; setVolunteering(true) }
@@ -175,8 +237,9 @@ fun RaatScreen(
                         At.FAILED -> (s.draft as? Draft.Failed)?.let { FailedScreen(it.why, go) }
                         At.EMERGENCY -> s.report?.let { EmergencyScreen(it, s.busy, go) }
                         At.TRACK -> s.report?.let { TrackScreen(it, go, s.busy, s.notice == Notice.BAD_PHONE) }
-                        At.ASK -> AskScreen(place, locationOn, micDenied, typing, { typing = it }, go)
+                        At.ASK -> AskScreen(place, locationOn, micDenied, typing, { typing = it }, go, small = mapped)
                     }
+                }
                 }
             }
         }
@@ -186,21 +249,34 @@ fun RaatScreen(
     } }
 }
 
-/** Labels sewn onto the blanket: the name, a switch to the other side (when there is one), and the language. */
+/**
+ * Labels sewn onto the blanket: the name, Report and Volunteer side by side with the one you are on lit,
+ * and the language. On a narrow phone the two sides take the name's place.
+ */
 @Composable
-private fun TopBar(lang: Lang, setLang: (Lang) -> Unit, volunteering: Boolean?, switch: () -> Unit) =
+private fun TopBar(lang: Lang, setLang: (Lang) -> Unit, volunteering: Boolean?, choose: (Boolean) -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         val shape = RoundedCornerShape(14.dp)
         val s = LocalStrings.current
-        Box(Modifier.clip(shape).background(Pine).stitched(Rani, 14.dp, 4.dp).heightIn(min = 48.dp).padding(horizontal = 18.dp), Alignment.Center) {
-            Text(if (lang == Lang.HI) "रात" else "Raat", color = Wool, style = MaterialTheme.typography.labelLarge)
+        if (volunteering == null || LocalConfiguration.current.screenWidthDp >= 420) {
+            Box(Modifier.clip(shape).background(Pine).stitched(Rani, 14.dp, 4.dp).heightIn(min = 48.dp).padding(horizontal = 18.dp), Alignment.Center) {
+                Text(if (lang == Lang.HI) "रात" else "Raat", color = Wool, style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(Modifier.weight(1f))
         }
-        Spacer(Modifier.weight(1f))
-        if (volunteering != null) Box(
-            Modifier.clip(shape).background(Pine).stitched(Rani, 14.dp, 4.dp).clickable(role = Role.Button, onClick = switch)
-                .heightIn(min = 48.dp).padding(horizontal = 16.dp),
-            Alignment.Center,
-        ) { Text(if (volunteering) s.tabReport else s.tabVolunteer, color = Wool, style = MaterialTheme.typography.titleMedium) }
+        if (volunteering != null) {
+            Row(Modifier.clip(shape).background(Pine).border(1.6.dp, Seam, shape).padding(4.dp), Arrangement.spacedBy(2.dp)) {
+                for ((mine, label) in listOf(false to s.segReport, true to s.segVolunteer)) {
+                    val on = volunteering == mine
+                    Box(
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) Wool else Pine)
+                            .clickable(role = Role.Tab) { if (!on) choose(mine) }.heightIn(min = 40.dp).padding(horizontal = 13.dp),
+                        Alignment.Center,
+                    ) { Text(label, color = if (on) Pine else Lichen, style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+        }
         // Names the other language, in that language: one tap, and it can be found by someone who can't read this one.
         Box(
             Modifier.clip(shape).background(Wool).stitched(Pine.copy(alpha = .5f), 14.dp, 4.dp)

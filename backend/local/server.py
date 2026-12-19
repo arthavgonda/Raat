@@ -28,6 +28,9 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 from local import stack as local_stack  # noqa: E402
 
 PORT = 8787
+# The Mapbox token stays out of git: in backend/.mapbox-token, or MAPBOX_TOKEN. Without one there is no map.
+TOKEN_FILE = ROOT / ".mapbox-token"
+MAPBOX = (os.environ.get("MAPBOX_TOKEN") or (TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else "")).encode()
 # RAAT_SPEED=0.1 makes every workflow timeout ten times shorter.
 stack = local_stack.Stack(speed=float(os.environ.get("RAAT_SPEED", "1")))
 seeded, seed_lock = [], threading.Lock()
@@ -51,9 +54,13 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path.startswith("/local-audio/"):
             return self.audio(path.removeprefix("/local-audio/"))
-        page = (WEB / (path.strip("/") or "index.html")).resolve()
+        # /web/... as on AWS, where the Android app's map page lives.
+        page = (WEB / (path.strip("/").removeprefix("web/") or "index.html")).resolve()
         if self.command == "GET" and page.is_relative_to(WEB) and page.is_file():
-            return self.reply(200, mimetypes.guess_type(page.name)[0] or "application/octet-stream", page.read_bytes())
+            data = page.read_bytes()
+            if page.name == "map.js" and MAPBOX:
+                data = data.replace(b"__MAPBOX_TOKEN__", MAPBOX)
+            return self.reply(200, mimetypes.guess_type(page.name)[0] or "application/octet-stream", data)
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         if raw:
             try:

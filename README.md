@@ -20,13 +20,15 @@ Raat connects the two in the minute after someone notices.
 
 **Someone passing by.** No account and no sign-up. They speak or type what they see, and their location goes
 with it. If it sounds like a medical emergency (not waking up, not breathing, blue lips), Raat tells them to call
-112 first. Otherwise they follow the report: asking volunteers, someone on the way with an arrival time, helped.
+112 first. Otherwise they follow the report on a map: asking volunteers, someone on the way with an arrival time,
+helped. The map shows where help is coming, never where the volunteer is.
 After sending, they can leave their number so the volunteer can call if they can't find the person.
 
 **A volunteer.** They go on duty with the number of blankets they carry. When someone near them needs help,
-the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers are asked at once, as a ride app does, and the
-first to tap goes. They get directions, a shelter with a bed held for them, the reporter's recording, and Call and
-WhatsApp buttons if the reporter left a number. They close the job with what happened: blanket given, taken to a
+the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers
+are asked at once, as a ride app does, and the first to tap goes. Before saying yes they see only roughly where,
+a circle a few streets wide; after, the exact spot, the streets to it, a shelter with a bed held for them, the
+reporter's recording, and Call and WhatsApp buttons if the reporter left a number. They close the job with what happened: blanket given, taken to a
 shelter, refused help, or not found.
 
 **An NGO coordinator.** A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
@@ -49,7 +51,7 @@ Everything runs serverless in us-east-1 and is defined in one AWS SAM template, 
      v
   Transcribe ─> agent (Lambda: Strands Agents + Bedrock, Nova Micro) ─> ask 3 nearest ─> wait for a tap ─> ask 3 more ─> wait for arrival
                                 │                                         (Lambda: worker)
-                                └─> Amazon Location Service (travel times)
+                                └─> Amazon Location Service (travel times, and the route once a volunteer says yes)
 ```
 
 | AWS service | What it does in Raat |
@@ -61,7 +63,7 @@ Everything runs serverless in us-east-1 and is defined in one AWS SAM template, 
 | **Amazon Transcribe** | Turns the voice report into text, detecting Hindi or English. |
 | **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Records expire after 30 days. |
 | **Amazon S3** | Holds voice recordings so the volunteer can listen. A lifecycle rule deletes them after one day. |
-| **Amazon Location Service** | Travel times from each volunteer to the person, and a place name for reports from the web. |
+| **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), and a place name for reports from the web (reverse geocoding). |
 | **Amazon CloudWatch Logs** | Logs for every function. |
 
 The AI never has the last word. Code checks every plan the agent returns: it cannot change the location, name a
@@ -87,7 +89,12 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 
 ## Design
 
-A knitted blanket hangs behind every screen and shows what is happening. Speaking a report knits it, one row a
+The report, duty, request and job screens open on a map, as a ride app does: a pin where help comes, a circle
+for how far a volunteer may be asked, a rough area before they say yes, and the route after. It is the night
+style of Mapbox, tilted with buildings in 3D. The Android app shows the same map page as the web app
+(`web/map.html`), so there is one map to maintain. If the map cannot load, the blanket takes its place.
+
+A knitted blanket hangs behind the other screens and shows what is happening. Speaking a report knits it, one row a
 second, so every report has its own pattern. It grows while volunteers are asked, unravels as a volunteer's
 request runs out, and is finished with a fringe when help arrives. In an emergency it disappears and the screen
 turns red. It is real cloth, drawn in code (`app/.../ui/Cloth.kt`, `web/js/cloth.js`), and you can drag it.
@@ -107,7 +114,9 @@ uv venv --python 3.13 .venv && uv pip install --python .venv/bin/python -r requi
 ```
 
 `deploy.sh` builds with SAM, deploys the stack to us-east-1, prints the web app's address, and points the
-Android app at it. The deploying user needs the permissions in `backend/iam-deployer-policy.json`.
+Android app at it. For the map, put a Mapbox public token (it starts `pk.`) in `backend/.mapbox-token` first;
+git ignores that file, and the token goes into the page when it is built. Restrict the token to your site's
+address in your Mapbox account. Without a token the screens show the blanket instead. The deploying user needs the permissions in `backend/iam-deployer-policy.json`.
 
 Then add the groups that approve volunteers:
 
@@ -135,7 +144,7 @@ prints the web address, an invite code, and coordinator links. Open `http://loca
 ## Tests
 
 ```
-cd backend && .venv/bin/python -m pytest       # 122 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 128 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
@@ -149,4 +158,5 @@ cd backend && .venv/bin/python -m pytest       # 122 tests, including two volunt
 
 - Written with Claude Code (Anthropic) as the AI coding assistant.
 - Strands Agents (Apache 2.0), lottie-web (MIT, `web/vendor/lottie-web-LICENSE.md`), Lottie for Android (Apache 2.0).
+- Maps by Mapbox (Mapbox GL JS, loaded from Mapbox), map data from OpenStreetMap contributors.
 - Font: Anek, SIL Open Font License (`app/src/main/assets/licenses`).

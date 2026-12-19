@@ -257,7 +257,9 @@ def poll_duty(me, _body, _id):
     volunteer(me)
     out = {"onDuty": bool(me.get("onDuty")), "blankets": me.get("blankets", 0),
            "name": me.get("name", ""), "offer": None, "job": None,
-           "pollAfter": config.POLL_IDLE_S}
+           "pollAfter": config.POLL_IDLE_S,
+           # How far away they may be asked, drawn as a circle on the duty map.
+           "reachKm": config.travel(me.get("travel"))[1]}
     if me.get("onDuty") and store.now() - me.get("lastSeen", 0) > config.DUTY_STALE_S // 3:
         store.update("DEV", me["id"], "SET lastSeen = :n", {":n": store.now()})
     if me.get("activeIncident"):
@@ -288,7 +290,15 @@ def offer_view(inc, me):
             "distanceM": round(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"])),
             "secondsLeft": max(0, int(inc["offerExpires"]) - store.now()),
             "offerSeconds": config.OFFER_SECONDS[inc["urgency"]],
-            "askedTogether": len(inc.get("offerEta") or {})}
+            "askedTogether": len(inc.get("offerEta") or {}), "area": area(inc)}
+
+
+def area(inc):
+    """Where it is, to within a few streets: a point on a 0.005-degree grid and a circle that holds the spot.
+    The exact spot comes with the job, once they have said yes."""
+    step = 0.005
+    return {"lat": round(round(float(inc["lat"]) / step) * step, 4), "lng": round(round(float(inc["lng"]) / step) * step, 4),
+            "radiusM": 450}
 
 
 def said(inc):
@@ -313,7 +323,9 @@ def job_view(inc):
             "summaryEn": inc["summaryEn"], "summaryHi": inc["summaryHi"],
             "shelter": shelter, "audioUrl": audio,
             # Only the volunteer on the job gets this view, and the numbers go when it is resolved.
-            "callbackPhones": sorted(inc.get("callbackPhones") or [])}
+            "callbackPhones": sorted(inc.get("callbackPhones") or []),
+            # The streets from where the volunteer said yes, from Amazon Location. None: the map draws a straight line.
+            "route": json.loads(inc["routeJson"]) if inc.get("routeJson") else None}
 
 
 # ---------------------------------------------------------------- jobs ---
@@ -331,7 +343,9 @@ def accept(me, _body, inc_id):
     eta = (before.get("offerEta") or {}).get(me["id"])  # missing after a late tap from an earlier wave
     if eta is None:
         eta = geo.eta_minutes(geo.haversine_m(me["lat"], me["lng"], inc["lat"], inc["lng"]), me.get("travel"))
-    store.update("INC", inc_id, "SET etaMin = :e", {":e": int(eta)})
+    line = routes.route_line(me["lat"], me["lng"], inc["lat"], inc["lng"], me.get("travel"))
+    store.update("INC", inc_id, "SET etaMin = :e" + (", routeJson = :r" if line else ""),
+                 {":e": int(eta), **({":r": json.dumps(line, separators=(",", ":"))} if line else {})})
     # Everyone else asked is let go, and told someone is on the way.
     for other in (inc.get("offered") or set()) - {me["id"]}:
         store.free_volunteer(other, inc_id, taken=True)
