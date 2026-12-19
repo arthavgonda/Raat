@@ -78,8 +78,9 @@ def welcome():
         look(front, line="wool", width=3, dash=(2, 9), name="embroidery"),
         look(ell(205, 122, 78, 80), fill="haldi", fk=-.38, name="hood"),
         look(ell(205, 122, 80, 82), line="rani", width=6),
-        op=OP, mask=S, a=(205, 340, 0),
-        p=keys((0, [205, 0, 0], "in"), (17, [205, 346, 0], "soft"), (23, [205, 336, 0]), (30, [205, 340, 0])),
+        # A short drop, fading in as it comes, so it never shows outside the round window.
+        op=OP, mask=S, a=(205, 340, 0), o=keys((0, 0), (5, 0), (11, 100)),
+        p=keys((0, [205, 282, 0], "in"), (17, [205, 346, 0], "soft"), (23, [205, 336, 0]), (30, [205, 340, 0])),
         s=keys((0, [96, 106, 100]), (17, [108, 90, 100], "soft"), (23, [97, 104, 100]), (30, [100, 100, 100])))
 
     def calm(a, b):
@@ -401,91 +402,175 @@ def cut_line(x0, y0, x1, y1, at):
                  name="slash")
 
 
+def sampled(period, ph, f, until=P_OP, step=2, hidden=None):
+    """Keys for a cycle that repeats in the ask part only (frames 0 to [period], which the ask marker loops):
+    f(u) for u in [0, 1) of a pass that starts at [ph]; [hidden] after the ask part, so it never shows in yes or no."""
+    ks = [(t, f(((t - ph) % period) / period)) for t in range(0, period + 1, step)]
+    if hidden is not None:
+        ks += [(period + 1, hidden)]
+    return keys(*ks, ease="linear")
+
+
+def glow(x, y, d, colour="wool"):
+    """A soft light behind the scene's subject, breathing while it asks and gone after."""
+    return [look(ell(x, y, d * k), fill=colour, op=sampled(60, 0, lambda u, k=k: (5 + 6 * (1 - math.cos(2 * math.pi * u)) / 2) * (1.4 - k), hidden=0))
+            for k in (1, .72)]
+
+
+def burst(cx, cy, at, n=10, r0=30, r1=128):
+    """Yes: sparkles fly out from the subject and fade."""
+    out = []
+    for k in range(n):
+        a = k * 2 * math.pi / n + .3
+        r = r1 * (1 if k % 2 else .8)
+        x0, y0, x1, y1 = cx + r0 * math.cos(a), cy + r0 * math.sin(a), cx + r * math.cos(a), cy + r * math.sin(a)
+        out.append(look(sparkle(8 if k % 2 else 5.5), fill=("haldi", "wool", "rani")[k % 3],
+                        p=keys((0, [x0, y0]), (at, [x0, y0], "out"), (at + 18, [x1, y1])),
+                        s=keys((0, [0, 0]), (at, [0, 0], "back"), (at + 6, [110, 110]), (at + 18, [0, 0])),
+                        r=keys((0, 0), (at, 0), (at + 18, 120))))
+    return out
+
+
+def ripple(x, y, w, h, at, colour="rani", width=3, grow=3.2, life=26):
+    """A ring that spreads out flat from a point and fades."""
+    return look(ell(x, y, w, h), line=colour, width=width, lop=keys((0, 0), (at, 0, "hold"), (at + 1, 90), (at + life, 0)),
+                a=(x, y), p=(x, y), s=keys((0, [30, 30]), (at, [30, 30], "out"), (at + life, [100 * grow, 100 * grow])))
+
+
 def location():
-    """Location. Ask: a pin bobs over a map. Yes: it lands, rings go out, a tick. No: it greys and tips over,
+    """Location. Ask: over a folded paper map, a pin hovers and a ring searches the spot below it. Yes: it dips,
+    drops and lands with a squash, rings spread over the map, sparkles, a tick. No: it greys and tips over,
     and a box to type the place slides up."""
     rnd = random.Random(5)
-    sky = layer("sky", window(), *night(rnd, P_OP, stars=5, moon=(104, 104), periods=(30, 60)), op=P_OP)
-    at = (200, 236)
-    up = [200, 172]
+    sky = layer("sky", window(), *night(rnd, P_OP, stars=5, moon=(104, 96), periods=(30, 60)), op=P_OP)
+    top, bottom = 194, 292
+
+    def at(u, v):
+        half = 108 + 34 * v
+        return 200 + (u - .5) * 2 * half, top + (bottom - top) * v
+
+    def quad(u0, u1, v0=0, v1=1):
+        pts = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]
+        return "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + " Z"
+
+    def line_(f, n=24):
+        return "M" + " L".join("{:.1f},{:.1f}".format(*at(*f(k / n))) for k in range(n + 1))
+    spot = at(.5, .56)
+    up = [spot[0], spot[1] - 74]
     pin = "M0,0 C-7,-12 -22,-24 -22,-41 C-22,-54 -12,-63 0,-63 C12,-63 22,-54 22,-41 C22,-24 7,-12 0,0 Z"
+    dim = keys((0, 100), (110, 100), (128, 55))
     board = layer(
         "map",
-        look(rect(200, 230, 236, 120, 18), fill="wool", fk=-.05, name="map"),
-        look(ell(262, 200, 54, 32), fill="lichen", op=70, name="park"),
-        look("M84,250 C140,232 214,270 316,232 M160,172 C170,208 150,256 158,288", line="seam", width=9, lop=30, name="roads"),
-        look(ell(at[0], at[1] + 3, 36, 11), fill="kohl", op=30, a=(at[0], at[1] + 3), p=(at[0], at[1] + 3),
-             s=keys((0, [62, 62]), (30, [44, 44]), (60, [62, 62]), (68, [100, 100]), (106, [100, 100], "hold"), (110, [62, 62]), (140, [86, 86])),
-             name="shadow"),
-        *[look(ell(*at, 64, 22), line="rani", width=3, lop=keys((0, 0), (t, 0), (t + 1, 80), (t + 30, 0)),
-               a=at, p=at, s=keys((0, [20, 20]), (t, [20, 20], "out"), (t + 30, [190, 190]))) for t in (68, 80)],
+        look(ell(200, 302, 290, 26), fill="pine", op=55, name="map shadow"),
+        look(quad(0, 1, 1, 1.09), fill="wool", fk=-.35, op=dim, name="edge"),
+        *[look(quad(k / 3, (k + 1) / 3), fill="wool", fk=(-.04, -.13, -.06)[k], op=dim, name="panel") for k in range(3)],
+        look(line_(lambda u: (u, .2 + .08 * math.sin(u * 5))), line="sky", width=7, lop=keys((0, 70), (110, 70), (128, 30)), name="river"),
+        look(line_(lambda u: (u, .66 - .3 * u + .06 * math.sin(u * 9))), line="seam", width=8, lop=keys((0, 45), (110, 45), (128, 20)), name="road"),
+        look(line_(lambda u: (.3 + .14 * u + .03 * math.sin(u * 7), u)), line="seam", width=6, lop=keys((0, 45), (110, 45), (128, 20)), name="lane"),
+        look(ell(*at(.8, .78), 46, 18), fill="lichen", op=keys((0, 80), (110, 80), (128, 35)), name="park"),
+        look(ell(*at(.16, .86), 30, 12), fill="lichen", op=keys((0, 60), (110, 60), (128, 25))),
+        # Ask: a ring searches the spot, twice a loop.
+        *[look(ell(*spot, 60, 20), line="rani", width=3,
+               lop=sampled(60, ph, lambda u: 85 * (1 - u) if u < .66 else 0, hidden=0),
+               a=spot, p=spot, s=sampled(60, ph, lambda u: [40 + 150 * min(u, .66), 40 + 150 * min(u, .66)], hidden=[40, 40]))
+          for ph in (0, 30)],
+        look(ell(spot[0], spot[1] + 2, 40, 12), fill="kohl", op=keys((0, 30), (106, 30, "hold"), (110, 30), (126, 0)),
+             a=spot, p=spot,
+             s=keys((0, [70, 70]), (30, [48, 48]), (60, [70, 70]), (64, [60, 60]), (72, [110, 110]), (75, [125, 100]), (82, [100, 100]),
+                    (106, [100, 100], "hold"), (110, [70, 70])), name="pin shadow"),
+        ripple(*spot, 80, 26, 72), ripple(*spot, 80, 26, 80, width=2.4), ripple(*spot, 80, 26, 88, colour="haldi", width=2),
         op=P_OP)
     marker = layer(
         "pin",
-        group(look(pin, fill=keys((0, rgb("rani")), (110, rgb("rani")), (136, rgb("seam")))),
-              look(ell(0, -41, 17), fill=keys((0, rgb("wool")), (110, rgb("wool")), (136, rgb("lichen")))),
-              p=keys((0, up), (30, [up[0], up[1] - 12]), (60, up, "in"), (68, list(at)), (106, list(at), "hold"),
-                     (110, up), (126, [up[0] - 10, up[1] + 18], "in"), (140, [at[0] - 36, at[1]])),
-              s=keys((0, [140, 140]), (68, [140, 140]), (71, [165, 118]), (77, [132, 148]), (83, [140, 140]), (106, [140, 140], "hold"), (110, [140, 140])),
-              r=keys((0, 0), (110, 0), (140, -30)), name="pin"),
-        tick(262, 130, 78), op=P_OP)
+        *glow(up[0], up[1] - 40, 120),
+        group(look(pin, fill=keys((0, rgb("rani")), (110, rgb("rani")), (128, rgb("seam")))),
+              look(pin, line="kohl", width=2.4, lop=30),
+              look(ell(0, -41, 17), fill=keys((0, rgb("wool")), (110, rgb("wool")), (128, rgb("lichen")))),
+              look("M-12,-50 C-8,-56 -2,-58 4,-58", line="wool", width=3, lop=keys((0, 55), (110, 55), (124, 0)), name="shine"),
+              p=keys((0, up), (30, [up[0], up[1] - 14]), (60, up), (64, [up[0], up[1] - 10], "in"), (72, list(spot)),
+                     (106, list(spot), "hold"), (110, up), (126, [up[0] - 8, up[1] + 30], "in"), (140, [spot[0] - 44, spot[1] + 2])),
+              s=keys((0, [136, 140]), (30, [130, 146]), (60, [136, 140]), (64, [130, 148]), (72, [130, 148]), (75, [170, 108]),
+                     (81, [124, 152]), (87, [140, 136]), (92, [138, 138]), (106, [138, 138], "hold"), (110, [136, 140])),
+              r=keys((0, -4), (30, 4), (60, -4), (64, 0), (110, 0), (126, -12, "in"), (140, -78), (146, -70), (150, -76)), name="pin"),
+        *burst(spot[0], spot[1] - 44, 74),
+        tick(272, 118, 82), op=P_OP)
     return animation("location", P_OP, sky, board, marker, layer("type", type_box(), op=P_OP),
                      markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
 
 
 def voice():
-    """The microphone. Ask: sound rings out from it. Yes: it lights up and a level dances beside it, a tick.
-    No: it greys, a slash goes across, and a box to type in slides up."""
+    """The microphone. Ask: sound waves roll out from it, the mic breathing. Yes: its grille lights up, a voice
+    level dances either side, sparkles, a tick. No: it greys, a slash goes across, and a box to type in slides up."""
     rnd = random.Random(6)
     sky = layer("sky", window(), *night(rnd, P_OP, stars=5, moon=None, periods=(30, 60)), op=P_OP)
+    c = (200, 172)
     body = keys((0, rgb("wool")), (110, rgb("wool")), (124, rgb("lichen")))
     grille = keys((0, rgb("kohl")), (60, rgb("kohl")), (68, rgb("rani")), (106, rgb("rani"), "hold"), (110, rgb("kohl")))
+    fade = keys((0, 100), (110, 100), (124, 55))
+    breathe = keys((0, [100, 100]), (30, [104, 104]), (60, [100, 100]), (64, [92, 108]), (70, [106, 96]), (76, [100, 100]))
     mic = layer(
         "mic",
-        look("M146,184 C146,246 254,246 254,184", line="wool", width=9, lop=keys((0, 100), (110, 100), (124, 50))),
-        look("M200,244 L200,282 M170,288 L230,288", line="wool", width=9, lop=keys((0, 100), (110, 100), (124, 50))),
-        look(rect(200, 170, 70, 120, 35), fill=body, op=keys((0, 100), (110, 100), (124, 70)), name="body"),
-        *[look(f"M178,{y} L222,{y}", line=grille, width=4, lop=40) for y in (138, 152, 166, 180)],
+        *glow(c[0], c[1] + 6, 170, "rani"),
+        group(look("M146,184 C146,250 254,250 254,184", line="wool", width=10, lop=fade, name="cradle"),
+              look("M200,250 L200,284 M168,290 L232,290", line="wool", width=10, lop=fade, name="stand"),
+              look(rect(200, 166, 74, 124, 37), fill=body, op=fade, name="body"),
+              look(rect(200, 166, 74, 124, 37), line="kohl", width=2.4, lop=25),
+              *[look(f"M178,{y} L222,{y}", line=grille, width=4.5, lop=45) for y in (132, 146, 160, 174)],
+              look("M176,120 C178,110 186,106 194,105", line="wool", width=4, lop=keys((0, 0), (60, 0), (66, 70), (106, 70, "hold"), (110, 0)), name="shine"),
+              a=(200, 290), p=(200, 290), s=breathe),
         op=P_OP)
-    arcs = []
+    waves = []
     for side in (-1, 1):
-        for n, r0 in enumerate((52, 76)):
-            x = 200 + side * r0
-            d = f"M{x},{140} Q{x + side * 16},{172} {x},{204}"
-            t = n * 15
-            arcs.append(look(d, line="rani", width=5, lop=keys((0, 25 if n else 85), (15, 85 if n else 25), (30, 25 if n else 85),
-                                                                (45, 85 if n else 25), (60, 25 if n else 85), (64, 0), (106, 0, "hold"),
-                                                                (110, 25 if n else 85), (116, 0))))
+        for ph in (0, 20, 40):
+            d = f"M{200 + side * 50},{126} Q{200 + side * 74},{172} {200 + side * 50},{218}"
+            waves.append(look(d, line="rani", width=5,
+                              lop=sampled(60, ph, lambda u: 90 * math.sin(math.pi * u) if u < 1 else 0, hidden=0),
+                              a=c, p=c, s=sampled(60, ph, lambda u: [80 + 90 * u, 80 + 50 * u], hidden=[100, 100])))
     bars = []
     for side in (-1, 1):
-        for n in range(3):
-            x = 200 + side * (62 + n * 16)
-            hs = [30, 64, 40, 72, 34, 56, 30] if (n + (side > 0)) % 2 else [56, 30, 70, 38, 62, 32, 56]
-            bars.append(look(rect(x, 172, 9, 40, 4.5), fill="rani", o=shown(64, 107), a=(x, 172), p=(x, 172),
-                             s=keys(*[(64 + 6 * i, [100, h * 2.2]) for i, h in enumerate(hs)])))
-    marks = layer("sound", *arcs, *bars, tick(262, 104, 80), cut_line(150, 104, 254, 262, 114), op=P_OP)
+        for n in range(4):
+            x = 200 + side * (60 + n * 15)
+            rnd2 = random.Random(n * 7 + (side > 0))
+            hs = [rnd2.choice((24, 40, 58, 74, 34, 66)) * (1 - n * .14) for _ in range(8)]
+            bars.append(look(rect(x, c[1], 9, 40, 4.5), fill="rani" if n % 2 == 0 else "haldi", o=shown(64, 107), a=(x, c[1]), p=(x, c[1]),
+                             s=keys(*[(64 + 5 * i, [100, h * 2.3]) for i, h in enumerate(hs)], (106, [100, 30]))))
+    marks = layer("sound", *waves, *bars, *burst(200, 160, 68), tick(268, 104, 80), cut_line(146, 100, 256, 266, 114), op=P_OP)
     return animation("voice", P_OP, sky, mic, marks, layer("type", type_box(330), op=P_OP),
                      markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
 
 
 def notify():
-    """Notifications. Ask: a bell sways. Yes: it rings hard, with rings either side, a tick. No: it goes still and
-    grey, and a slash goes across."""
+    """Notifications. Ask: a bell sways, its clapper a beat behind. Yes: it rings hard with rings either side, a
+    message drops in above it, sparkles, a tick. No: it goes still and grey, and a slash goes across."""
     rnd = random.Random(7)
     sky = layer("sky", window(), *night(rnd, P_OP, stars=6, moon=None, periods=(30, 60)), op=P_OP)
     t0 = 62
-    ring = [(t0 + 4 * n, a) for n, a in enumerate([0, -22, 18, -14, 10, -6, 3, 0])]
-    sway = keys((0, -7), (30, 7), (60, -7, "out"), *ring, (106, 0, "hold"), (110, -7, "out"), (124, 0))
+    ring = [(t0 + 4 * n, a) for n, a in enumerate([0, -24, 20, -16, 12, -8, 4, 0])]
+    sway = keys((0, -8), (30, 8), (60, -8, "out"), *ring, (106, 0, "hold"), (110, -8, "out"), (124, 0))
+    lag = keys((0, 8), (30, -8), (60, 8, "out"), *[(t + 2, -a * 1.3) for t, a in ring], (106, 0, "hold"), (110, 6, "out"), (124, 0))
     colour = keys((0, rgb("haldi")), (110, rgb("haldi")), (126, rgb("lichen")))
+    shade = keys((0, rgb("haldi", -.28)), (110, rgb("haldi", -.28)), (126, rgb("lichen", -.2)))
+    hang = (200, 130)
     bell = layer(
         "bell",
-        group(look("M-25,-4 Q-32,8 -25,20 M25,-4 Q32,8 25,20 M-33,-10 Q-43,8 -33,26 M33,-10 Q43,8 33,26", line="haldi", width=2.6,
-                   lop=keys((0, 0), (t0, 0), (t0 + 2, 100), (t0 + 26, 100), (t0 + 34, 0))),
-              look("M-16,8 C-16,-6 -12,-18 0,-18 C12,-18 16,-6 16,8 L20,14 L-20,14 Z", fill=colour),
-              look(ell(0, 18, 9), fill=colour, op=90), look(ell(0, -20, 7), fill=colour),
-              a=(0, -20), p=(200, 138), s=(330, 330), r=sway, name="bell"),
+        *glow(200, 196, 190, "haldi"),
+        group(group(look(ell(0, 22, 10), fill=shade, name="clapper"), a=(0, -18), p=(0, -18), r=lag),
+              look("M-25,-4 Q-32,8 -25,20 M25,-4 Q32,8 25,20 M-33,-10 Q-43,8 -33,26 M33,-10 Q43,8 33,26", line="haldi", width=2.6,
+                   lop=keys((0, 0), (t0, 0), (t0 + 2, 100), (t0 + 26, 100), (t0 + 34, 0)), name="ringing"),
+              look("M-16,8 C-16,-6 -12,-18 0,-18 C12,-18 16,-6 16,8 L20,14 L-20,14 Z", fill=colour, name="bell"),
+              look("M-11,6 C-11,-4 -8,-12 -2,-14", line="wool", width=2.2, lop=keys((0, 50), (110, 50), (124, 0)), name="shine"),
+              look(rect(0, 13, 42, 4, 2), fill=shade),
+              look(ell(0, -20, 7), fill=colour),
+              a=(0, -20), p=hang, s=(330, 330), r=sway, name="bell"),
         op=P_OP)
-    return animation("notify", P_OP, sky, bell, layer("marks", tick(282, 112, 84), cut_line(130, 112, 270, 290, 116), op=P_OP),
+    card = group(look(rect(200, 0, 190, 50, 15), fill="wool"),
+                 look(ell(128, 0, 22), fill="rani"), look("M123,-1 L127,4 L134,-4", line="wool", width=2.6),
+                 look(rect(206, -8, 104, 7, 3.5), fill="kohl", op=70), look(rect(188, 8, 68, 6, 3), fill="kohl", op=35),
+                 p=keys((0, [0, -30]), (t0 + 4, [0, -30], "back"), (t0 + 16, [0, 0]), (104, [0, 0]), (110, [0, -16])),
+                 o=keys((0, 0), (t0 + 4, 0), (t0 + 10, 100), (104, 100, "hold"), (108, 0)), name="message")
+    msg = layer("message", group(card, p=(0, 68)), op=P_OP)
+    return animation("notify", P_OP, sky, bell, msg,
+                     layer("marks", *burst(200, 200, 70, r1=150), tick(292, 128, 84), cut_line(130, 112, 270, 290, 116), op=P_OP),
                      markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
 
 

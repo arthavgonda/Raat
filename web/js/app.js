@@ -1375,7 +1375,7 @@ const isLight = () => document.documentElement.dataset.theme === "light";
 function applyLook() {
   const pick = lookPicked(), light = pick === "light" || pick === "auto" && lightOutside.matches;
   document.documentElement.dataset.theme = light ? "light" : "dark";
-  document.querySelector("meta[name=theme-color]")?.setAttribute("content", light ? "#F1E8D8" : "#0B3A2E");
+  document.querySelector("meta[name=theme-color]")?.setAttribute("content", light ? "#FAF6EE" : "#0B3A2E");
 }
 applyLook();
 core.tellApp();

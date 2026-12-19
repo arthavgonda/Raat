@@ -90,7 +90,7 @@ class ScreensTest {
         "22-permissions-yes" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
         "23-set" to (State(isVolunteer = true, known = true, onboarded = 2, travel = "cycle", duty = Duty(false, 2, "Imran")) to true),
         "24-how" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
-        // The first-open pages. Each permission page is drawn asking, then refused, then allowed.
+        // The first-open pages, with the permission pop-up over them: asking, then refused, then allowed.
         "25-location" to (State(welcomed = false) to false),
         "26-location-no" to (State(welcomed = false) to false),
         "27-location-yes" to (State(welcomed = false) to false),
@@ -99,14 +99,17 @@ class ScreensTest {
         "30-mic-no" to (State(welcomed = false) to false),
     )
 
-    private val firstPage = mapOf("25-location" to 1, "26-location-no" to 1, "27-location-yes" to 1, "28-choice" to 2, "29-mic" to 3, "30-mic-no" to 3)
+    private val firstPage = mapOf("28-choice" to 1, "29-mic" to 1, "30-mic-no" to 1)
 
     /** What the phone allows, where it matters to the screen. */
     private val perms = mapOf(
         "19-popup" to Perms(notify = false), "22-permissions" to Perms(location = false, notify = false),
         "22-permissions-yes" to Perms(notify = false),
-        "25-location" to Perms(location = false), "26-location-no" to Perms(location = false, answers = mapOf(Perm.LOCATION to 1)),
-        "29-mic" to Perms(mic = false), "30-mic-no" to Perms(mic = false, answers = mapOf(Perm.MIC to 1)),
+        // The pop-up before Android's dialog: asking, refused, allowed.
+        "25-location" to Perms(location = false, asking = Perm.LOCATION),
+        "26-location-no" to Perms(location = false, answers = mapOf(Perm.LOCATION to 1), asking = Perm.LOCATION),
+        "27-location-yes" to Perms(answers = mapOf(Perm.LOCATION to 1), asking = Perm.LOCATION),
+        "29-mic" to Perms(mic = false, asking = Perm.MIC), "30-mic-no" to Perms(mic = false, answers = mapOf(Perm.MIC to 1), asking = Perm.MIC),
     )
 
     private fun draw(folder: String, lang: Lang, calm: Boolean = false, light: Boolean = false) {

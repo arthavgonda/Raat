@@ -114,7 +114,10 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 The report, duty, request and job screens open on a map, as a ride app does: a pin where help comes, a circle
 for how far a volunteer may be asked, a rough area before they say yes, and the route after. It is Mapbox, tilted
 with buildings in 3D, at night in the dark look and by day in the light one. The Android app shows the same map page as the web app
-(`web/map.html`), so there is one map to maintain. If the map cannot load, the blanket takes its place.
+(`web/map.html`), so there is one map to maintain. If the map cannot load, the blanket takes its place. To keep
+it smooth on a phone, the app sends the map only what changed, the map redraws at most once a frame and rebuilds
+a shape only when it differs, the map page draws at twice the screen's points rather than three times, and the
+blanket rests while the map covers it.
 
 A knitted blanket hangs behind the other screens and shows what is happening. Speaking a report knits it, one row a
 second, so every report has its own pattern. It grows while volunteers are asked, unravels as a volunteer's
@@ -141,9 +144,13 @@ There is no Report/Volunteer switch on the screen, since most people only ever d
 their own side; the round profile button at the top is the way to report someone, to volunteer, or to an NGO's
 dashboard.
 
-The first time Raat opens, it asks for location and the microphone on pages of their own, each with a short
-animation. Allowing plays one ending, refusing plays another and says what to do instead (type the place, type
-the report). The animations are Lottie files drawn in code in `design/lottie/make.py`.
+On Android, Raat never shows Android's permission dialog cold. A pop-up rises first and says why, with a short
+animation, and Android's dialog comes only after Allow. Allowing plays a landing and a tick and the pop-up closes
+by itself; refusing says what to do instead (type the place, type the report). The first open only stops for
+what the phone has not already allowed: location on the way in, the microphone on the way to reporting. The
+same pop-up comes before tapping to speak without the microphone, after a report for notifications, and in the
+volunteer introduction, which skips its permissions step when both are on. "Not now" is not asked again on
+launch for twelve hours. The animations are Lottie files drawn in code in `design/lottie/make.py`.
 
 The app and the web app are in Hindi and English, with a switch on every screen.
 

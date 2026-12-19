@@ -73,6 +73,7 @@ class Strings(
     val choiceTitle: String, val tryAgain: String,
     /** The permission pages: asking, then allowed or refused. */
     val pLocation: PermText, val pLocationDuty: PermText, val pMic: PermText, val pNotify: PermText,
+    val pNotifyReport: PermText, val permGoOn: String,
     /** The reporter's number, for the volunteer who goes. */
     val cbAsk: String, val cbShare: String, val cbShared: (String) -> String, val cbTakeBack: String, val cbWho: String,
     val cbLeft: String, val whatsapp: String,
@@ -248,6 +249,12 @@ val English = Strings(
         "Requests will ring", "You'll hear it when someone nearby needs you.",
         "Requests won't ring", "Keep Raat open while you're on duty, or turn notifications on in settings.",
     ),
+    pNotifyReport = PermText(
+        "Know when help is coming", "Raat can tell you when a volunteer is on the way and when they reach the person, even with the app closed.",
+        "We'll let you know", "You'll get a message when someone is on the way.",
+        "No messages", "That's fine. Open Raat to see how it's going.",
+    ),
+    permGoOn = "Continue",
     cbAsk = "Can the volunteer call you if they can't find the person?", cbShare = "Share my number",
     cbShared = { "The volunteer who goes can call you on $it." }, cbTakeBack = "Take my number back",
     cbWho = "Only that volunteer sees it, and only until it's over.",
@@ -424,6 +431,12 @@ val Hindi = Strings(
         "अनुरोध पर फ़ोन बजेगा", "पास में किसी को आपकी ज़रूरत होगी तो आपको पता चलेगा।",
         "अनुरोध पर फ़ोन नहीं बजेगा", "ड्यूटी के दौरान रात खुला रखें, या सेटिंग में सूचनाएँ चालू करें।",
     ),
+    pNotifyReport = PermText(
+        "मदद आने की ख़बर पाएँ", "स्वयंसेवक के निकलने और व्यक्ति तक पहुँचने पर रात आपको बता सकता है, ऐप बंद होने पर भी।",
+        "हम आपको बताएँगे", "कोई रास्ते में होगा तो आपको संदेश मिलेगा।",
+        "कोई संदेश नहीं", "कोई बात नहीं। हाल जानने के लिए रात खोलें।",
+    ),
+    permGoOn = "आगे बढ़ें",
     cbAsk = "अगर स्वयंसेवक उस व्यक्ति को न ढूँढ पाए, तो क्या वे आपको फ़ोन कर सकते हैं?", cbShare = "मेरा नंबर दें",
     cbShared = { "जो स्वयंसेवक जाएगा, वह आपको $it पर फ़ोन कर सकता है।" }, cbTakeBack = "मेरा नंबर हटाएँ",
     cbWho = "सिर्फ़ वही स्वयंसेवक देखेगा, और सिर्फ़ काम पूरा होने तक।",

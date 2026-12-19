@@ -3,6 +3,12 @@ package com.example.raat.ui
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RawRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,6 +46,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -61,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieClipSpec
 import com.airbnb.lottie.compose.LottieCompositionSpec
@@ -95,6 +104,8 @@ enum class Perm { LOCATION, MIC, NOTIFY }
 data class Perms(
     val location: Boolean = true, val notify: Boolean = true, val mic: Boolean = true,
     val answers: Map<Perm, Int> = emptyMap(),
+    /** A pop-up the app itself opened: on launch, on tapping to speak, after a report. [askingSince] as [since] below. */
+    val asking: Perm? = null, val askingSince: Int = 0,
 ) {
     fun on(p: Perm) = when (p) {
         Perm.LOCATION -> location
@@ -162,41 +173,92 @@ fun Lottie(@RawRes res: Int, size: Dp, modifier: Modifier = Modifier, intro: Str
 private val scene = mapOf(Perm.LOCATION to R.raw.location, Perm.MIC to R.raw.voice, Perm.NOTIFY to R.raw.notify)
 
 /**
- * One permission, on a page of its own. While asking, its scene loops; once Android's dialog
- * answers, it plays yes or no and holds, and the words say what happens now. A no is never a dead
- * end: Next carries on, and the way around it is said (type the place, keep the app open).
- * [since] is the count of answers when the page opened, so an earlier no does not show as this one's.
+ * A permission, asked in Raat's words first. [since] is the count of answers when it opened, so an earlier
+ * no does not show as this one's. [then] runs when it closes, with whether it was allowed.
+ */
+class PermAsk(val p: Perm, val text: PermText, val since: Int, val then: (Boolean) -> Unit = {})
+
+/**
+ * Asks for [Perm] with the pop-up, then carries on with [then]. Already allowed: no pop-up, it carries on at once,
+ * so the introduction only ever stops for what is missing.
+ */
+val LocalAskPerm = staticCompositionLocalOf<(Perm, PermText, (Boolean) -> Unit) -> Unit> { { _, _, then -> then(true) } }
+
+/**
+ * Raat's pop-up before Android's dialog. It rises from the bottom over a dimmed screen and its scene loops
+ * while it asks. Only Allow brings up Android's dialog; once that answers, the scene plays yes or no. Yes
+ * closes by itself; a no is never a dead end, and says the way around it.
  */
 @Composable
-fun PermissionPage(p: Perm, text: PermText, perms: Perms, since: Int, allow: () -> Unit, next: () -> Unit) {
+fun PermissionPopup(ask: PermAsk?, perms: Perms, allow: (Perm) -> Unit, close: (PermAsk, Boolean) -> Unit) {
+    // Kept while it slides away, so its words do not vanish before it does.
+    var last by remember { mutableStateOf(ask) }
+    if (ask != null) last = ask
+    AnimatedVisibility(ask != null, enter = fadeIn(tween(240)), exit = fadeOut(tween(220, 60))) {
+        val a = last ?: return@AnimatedVisibility
+        key(a) { PopupSheet(a, perms, allow, close) }
+    }
+}
+
+@Composable
+private fun AnimatedVisibilityScope.PopupSheet(a: PermAsk, perms: Perms, allow: (Perm) -> Unit, close: (PermAsk, Boolean) -> Unit) {
     val s = LocalStrings.current
+    val on = perms.on(a.p)
     val state = when {
-        perms.on(p) -> "yes"
-        (perms.answers[p] ?: 0) > since -> "no"
+        on -> "yes"
+        (perms.answers[a.p] ?: 0) > a.since -> "no"
         else -> "ask"
     }
     val (title, body) = when (state) {
-        "yes" -> text.yes to text.yesWhy
-        "no" -> text.no to text.noWhy
-        else -> text.ask to text.askWhy
+        "yes" -> a.text.yes to a.text.yesWhy
+        "no" -> a.text.no to a.text.noWhy
+        else -> a.text.ask to a.text.askWhy
     }
-    Page(bottom = {
-        if (state == "ask") {
-            MainButton(s.permAllow, allow)
-            LinkButton(s.notNow, next, Modifier.align(Alignment.CenterHorizontally))
-        } else {
-            MainButton(s.obNext, next)
-            if (state == "no") LinkButton(s.tryAgain, allow, Modifier.align(Alignment.CenterHorizontally))
-        }
-    }) {
-        Lottie(
-            scene.getValue(p), 200.dp, Modifier.align(Alignment.CenterHorizontally),
-            loop = "ask".takeIf { state == "ask" }, once = state.takeIf { it != "ask" },
-        )
-        AnimatedContent(title to body, label = "answer", transitionSpec = { fadeIn(tween(260, 120)) togetherWith fadeOut(tween(120)) }) { (t, b) ->
-            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
-                Rising(t, MaterialTheme.typography.displaySmall)
-                Text(b, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+    // Allowed: the tick plays, and the pop-up goes by itself.
+    LaunchedEffect(state) { if (state == "yes") { delay(1700); close(a, true) } }
+    BackHandler { close(a, on) }
+    val none = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().background(Kohl.copy(alpha = .66f)).clickable(none, null) { if (state != "yes") close(a, on) },
+        Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .animateEnterExit(enter = slideInVertically(spring(.78f, 260f)) { it }, exit = slideOutVertically(tween(260)) { it })
+                .fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Pine).knitted()
+                .stitched(Rani, 30.dp, 6.dp).clickable(remember { MutableInteractionSource() }, null) {}
+                .navigationBarsPadding().semantics { paneTitle = title }
+                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 12.dp),
+            Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(CircleShape).background(Seam))
+            Lottie(
+                scene.getValue(a.p), 184.dp,
+                Modifier.align(Alignment.CenterHorizontally)
+                    .animateEnterExit(enter = scaleIn(spring(.5f, 220f), initialScale = .55f) + fadeIn(tween(200, 120))),
+                loop = "ask".takeIf { state == "ask" }, once = state.takeIf { it != "ask" },
+            )
+            AnimatedContent(title to body, label = "answer", transitionSpec = { fadeIn(tween(260, 120)) togetherWith fadeOut(tween(120)) }) { (t, b) ->
+                Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(8.dp)) {
+                    Rising(t, MaterialTheme.typography.headlineMedium)
+                    Text(b, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            AnimatedContent(state, label = "buttons", transitionSpec = { fadeIn(tween(220, 160)) togetherWith fadeOut(tween(100)) }) { now ->
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+                    when (now) {
+                        "ask" -> {
+                            MainButton(s.permAllow, { allow(a.p) })
+                            LinkButton(s.notNow, { close(a, false) }, Modifier.align(Alignment.CenterHorizontally))
+                        }
+                        "yes" -> MainButton(s.done, { close(a, true) })
+                        else -> {
+                            MainButton(s.permGoOn, { close(a, false) })
+                            LinkButton(s.tryAgain, { allow(a.p) }, Modifier.align(Alignment.CenterHorizontally))
+                        }
+                    }
+                }
             }
         }
     }
@@ -204,23 +266,21 @@ fun PermissionPage(p: Perm, text: PermText, perms: Perms, since: Int, allow: () 
 
 /** The pages of the first open, before it splits into reporting and volunteering. */
 const val FIRST_WELCOME = 0
-const val FIRST_LOCATION = 1
-const val FIRST_CHOICE = 2
-const val FIRST_MIC = 3
+const val FIRST_CHOICE = 1
 
 /**
- * The first time the app opens: what Raat is, where they are, then which way in. Reporting goes on
- * to the microphone and then the report screen; volunteering goes to the volunteer introduction.
- * Emergency help is on every page, so someone with an emergency is never held up.
+ * The first time the app opens: what Raat is, then which way in. Location is asked in a pop-up on the
+ * way from the first page to the second, and the microphone on the way to reporting, each only if the
+ * phone has not already allowed it. Volunteering goes to the volunteer introduction. Emergency help is
+ * on every page, so someone with an emergency is never held up.
  */
 @Composable
-fun FirstRun(page: Int, setPage: (Int) -> Unit, perms: Perms, go: Actions, volunteer: () -> Unit) {
+fun FirstRun(page: Int, setPage: (Int) -> Unit, go: Actions, volunteer: () -> Unit) {
     val s = LocalStrings.current
-    BackHandler(page > FIRST_WELCOME) { setPage(if (page == FIRST_MIC) FIRST_CHOICE else page - 1) }
-    // Answers given before the page opened are not this page's answers.
-    val since = remember(page) { perms.answers }
+    val askPerm = LocalAskPerm.current
+    BackHandler(page > FIRST_WELCOME) { setPage(FIRST_WELCOME) }
     Column(Modifier.fillMaxSize()) {
-        if (page > FIRST_WELCOME) BackBar { setPage(if (page == FIRST_MIC) FIRST_CHOICE else page - 1) }
+        if (page > FIRST_WELCOME) BackBar { setPage(FIRST_WELCOME) }
         AnimatedContent(
             page, Modifier.weight(1f), label = "first",
             transitionSpec = {
@@ -231,18 +291,15 @@ fun FirstRun(page: Int, setPage: (Int) -> Unit, perms: Perms, go: Actions, volun
         ) { at ->
             when (at) {
                 FIRST_WELCOME -> Page(bottom = {
-                    MainButton(s.obStart, { setPage(FIRST_LOCATION) })
+                    MainButton(s.obStart, { askPerm(Perm.LOCATION, s.pLocation) { setPage(FIRST_CHOICE) } })
                     EmergencyBar(go::call112)
                 }) {
                     Lottie(R.raw.welcome, 200.dp, Modifier.align(Alignment.CenterHorizontally), intro = "intro", loop = "loop")
                     Rising(s.firstTitle, MaterialTheme.typography.displaySmall)
                     Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
                 }
-                FIRST_LOCATION -> PermissionPage(Perm.LOCATION, s.pLocation, perms, since[Perm.LOCATION] ?: 0, go::allowLocation) {
-                    setPage(FIRST_CHOICE)
-                }
-                FIRST_CHOICE -> Page(bottom = {
-                    MainButton(s.firstReport, { setPage(FIRST_MIC) })
+                else -> Page(bottom = {
+                    MainButton(s.firstReport, { askPerm(Perm.MIC, s.pMic) { go.welcomed(false) } })
                     QuietButton(s.firstVolunteer, volunteer, Modifier.fillMaxWidth())
                     EmergencyBar(go::call112)
                 }) {
@@ -250,7 +307,6 @@ fun FirstRun(page: Int, setPage: (Int) -> Unit, perms: Perms, go: Actions, volun
                     Rising(s.choiceTitle, MaterialTheme.typography.displaySmall)
                     Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
                 }
-                else -> PermissionPage(Perm.MIC, s.pMic, perms, since[Perm.MIC] ?: 0, go::allowMic) { go.welcomed(false) }
             }
         }
     }
@@ -274,10 +330,14 @@ fun SetupScreen(
     s: State, perms: Perms, busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions, exit: () -> Unit,
 ) {
     val str = LocalStrings.current
+    val askPerm = LocalAskPerm.current
     val joined = s.joined
     var page by rememberSaveable { mutableIntStateOf(0) }
-    // The permissions step shows one page per permission that was off when it opened.
-    var permPage by rememberSaveable { mutableIntStateOf(0) }
+    // With both already allowed, the permissions step has nothing to ask and is stepped over both ways.
+    val allowed = perms.location && perms.notify
+    val permsAt = STEPS.indexOf(Need.PERMISSIONS.name)
+    fun back() { page = if (page == permsAt + 1 && allowed) permsAt - 1 else page - 1 }
+    fun text(p: Perm) = if (p == Perm.LOCATION) str.pLocationDuty else str.pNotify
     // On joining, the first step that still needs an answer.
     LaunchedEffect(joined) {
         if (joined && page == 0) page = when {
@@ -287,17 +347,13 @@ fun SetupScreen(
         }
     }
     LaunchedEffect(page) { if (page >= STEPS.size) go.finishSetup() }
-    BackHandler(page in 1 until STEPS.size) { if (STEPS[page] == Need.PERMISSIONS.name && permPage > 0) permPage-- else page-- }
+    BackHandler(page in 1 until STEPS.size) { back() }
     val at = page.coerceAtMost(STEPS.lastIndex)
     // Each step keeps what was typed or picked when they come back to it.
     val kept = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         StepBar(at, STEPS.size) {
-            when {
-                page == 0 -> exit()
-                STEPS[page] == Need.PERMISSIONS.name && permPage > 0 -> permPage--
-                else -> page--
-            }
+            if (page == 0) exit() else back()
         }
         AnimatedContent(
             at, Modifier.weight(1f), label = "setup",
@@ -311,23 +367,30 @@ fun SetupScreen(
                 when (STEPS[step]) {
                     // Already joined and back here to fix something: joining again updates it.
                     "DETAILS" -> JoinScreen(busy, badInvite, badPhone, go) { n, c, b, p -> go.join(n, c, b, p); if (joined) page = 1 }
-                    Need.TRAVEL.name -> Page(bottom = { MainButton(str.obNext, { page++ }, enabled = s.travel.isNotEmpty() && !busy) }) {
+                    Need.TRAVEL.name -> Page(bottom = {
+                        MainButton(str.obNext, { page = if (allowed) permsAt + 1 else permsAt }, enabled = s.travel.isNotEmpty() && !busy)
+                    }) {
                         Lottie(R.raw.coming, 160.dp, Modifier.align(Alignment.CenterHorizontally))
                         TravelPart(s.travel, busy, go::setTravel, big = true)
                     }
                     Need.PERMISSIONS.name -> {
-                        // Fixed when the step opens, so allowing one does not make its page vanish under them.
-                        val asking = rememberSaveable { listOf(Perm.LOCATION, Perm.NOTIFY).filterNot(perms::on) }
-                        val since = remember { perms.answers }
-                        val p = asking.getOrNull(permPage)
-                        if (p == null) Page(bottom = { MainButton(str.obNext, { page++ }) }) {
+                        // As the step opens, a pop-up for each one still off, one after the other. The rows say
+                        // where each stands, and one still off can be asked again from its row.
+                        val now by rememberUpdatedState(perms)
+                        var asked by rememberSaveable { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            if (asked) return@LaunchedEffect
+                            asked = true
+                            fun next(left: List<Perm>) {
+                                val p = left.firstOrNull { !now.on(it) } ?: return
+                                askPerm(p, text(p)) { next(left.drop(left.indexOf(p) + 1)) }
+                            }
+                            delay(350)
+                            next(listOf(Perm.LOCATION, Perm.NOTIFY))
+                        }
+                        Page(bottom = { MainButton(str.obNext, { page++ }) }) {
                             Lottie(R.raw.permissions, 160.dp, Modifier.align(Alignment.CenterHorizontally))
-                            PermissionsPart(perms, onlyMissing = false, go, big = true)
-                        } else key(p) {
-                            PermissionPage(
-                                p, if (p == Perm.LOCATION) str.pLocationDuty else str.pNotify, perms, since[p] ?: 0,
-                                if (p == Perm.LOCATION) go::allowLocation else go::allowNotify,
-                            ) { if (permPage < asking.lastIndex) permPage++ else page++ }
+                            PermissionsPart(perms, onlyMissing = false, big = true) { p -> askPerm(p, text(p)) {} }
                         }
                     }
                     else -> Page(bottom = { MainButton(str.obFinish, { page++ }) }) {
@@ -389,15 +452,15 @@ private fun ColumnScope.TravelPart(travel: String, busy: Boolean, pick: (String)
 }
 
 @Composable
-private fun ColumnScope.PermissionsPart(perms: Perms, onlyMissing: Boolean, go: VolunteerActions, big: Boolean) {
+private fun ColumnScope.PermissionsPart(perms: Perms, onlyMissing: Boolean, big: Boolean, ask: (Perm) -> Unit) {
     val s = LocalStrings.current
     if (big) {
         Rising(s.permsTitle, MaterialTheme.typography.displaySmall)
         Text(s.permsBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
     }
-    // In the introduction the page's own button asks; in the pop-up each row has its own.
-    if (!onlyMissing || !perms.location) PermissionRow(Glyph.Pin, s.permLocation, s.permLocationWhy, perms.location, go::allowLocation.takeIf { !big })
-    if (!onlyMissing || !perms.notify) PermissionRow(Bell, s.permNotify, s.permNotifyWhy, perms.notify, go::allowNotify.takeIf { !big })
+    // Each row still off asks again, through the pop-up.
+    if (!onlyMissing || !perms.location) PermissionRow(Glyph.Pin, s.permLocation, s.permLocationWhy, perms.location) { ask(Perm.LOCATION) }
+    if (!onlyMissing || !perms.notify) PermissionRow(Bell, s.permNotify, s.permNotifyWhy, perms.notify) { ask(Perm.NOTIFY) }
 }
 
 @Composable
@@ -474,7 +537,8 @@ fun NewStepsSheet(s: State, perms: Perms, busy: Boolean, go: VolunteerActions, l
             }
             if (Need.PERMISSIONS in asking) {
                 StitchRule()
-                PermissionsPart(perms, onlyMissing = true, go, big = false)
+                val askPerm = LocalAskPerm.current
+                PermissionsPart(perms, onlyMissing = true, big = false) { p -> askPerm(p, if (p == Perm.LOCATION) str.pLocationDuty else str.pNotify) {} }
             }
             if (Need.HOW in asking) {
                 StitchRule()

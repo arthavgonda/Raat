@@ -34,6 +34,8 @@ fun MapLayer(state: String, shown: Boolean, modifier: Modifier, failed: () -> Un
     val latest by rememberUpdatedState(state)
     val onFail by rememberUpdatedState(failed)
     var ready by remember { mutableStateOf(false) }
+    // What the page was last given: the same state is not sent again on every redraw of the screen.
+    val sent = remember { arrayOfNulls<String>(1) }
     AndroidView(
         factory = { ctx ->
             // In debug builds the page can be inspected from a computer, at chrome://inspect.
@@ -53,6 +55,7 @@ fun MapLayer(state: String, shown: Boolean, modifier: Modifier, failed: () -> Un
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
                         ready = true
+                        sent[0] = latest
                         view.evaluateJavascript("window.raat&&raat.show($latest)", null)
                     }
 
@@ -73,7 +76,10 @@ fun MapLayer(state: String, shown: Boolean, modifier: Modifier, failed: () -> Un
         modifier = modifier,
         update = { view ->
             view.visibility = if (shown) View.VISIBLE else View.INVISIBLE
-            if (ready && shown) view.evaluateJavascript("window.raat&&raat.show($latest)", null)
+            if (ready && shown && sent[0] != latest) {
+                sent[0] = latest
+                view.evaluateJavascript("window.raat&&raat.show($latest)", null)
+            }
         },
     )
 }

@@ -38,7 +38,8 @@ const STYLE = `
   padding: 5px 10px; border-radius: 10px; background: ${C.pine}; color: ${C.wool}; box-shadow: 0 4px 14px rgb(0 0 0 / .45);
   outline: 1.5px dashed color-mix(in srgb, ${C.rani} 70%, transparent); outline-offset: -4px; }
 .rm-me { width: 18px; height: 18px; border-radius: 50%; background: ${C.wool}; border: 4px solid ${C.pine}; box-shadow: 0 0 0 2px ${C.wool}; }
-.rm-ball { width: 34px; height: 34px; filter: drop-shadow(0 6px 10px rgb(0 0 0 / .5)); animation: rm-roll 6s linear infinite; }
+.rm-ball-wrap { filter: drop-shadow(0 6px 10px rgb(0 0 0 / .5)); }
+.rm-ball { width: 34px; height: 34px; animation: rm-roll 6s linear infinite; will-change: transform; }
 @keyframes rm-roll { to { transform: rotate(360deg); } }
 .rm-ball-wrap .rm-label { bottom: calc(100% + 4px); }
 .rm-spot { width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: ${C.rani}; border: 3px solid ${C.kohl};
@@ -50,7 +51,7 @@ const STYLE = `
 /* Rings going out from the person while volunteers are asked. */
 .rm-rings { position: relative; width: 0; height: 0; }
 .rm-rings i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid ${C.rani};
-  box-shadow: 0 0 12px ${C.rani}, inset 0 0 10px color-mix(in srgb, ${C.rani} 50%, transparent); animation: rm-ring 3.6s cubic-bezier(.1, .6, .3, 1) infinite; opacity: 0; }
+  box-shadow: 0 0 12px ${C.rani}, inset 0 0 10px color-mix(in srgb, ${C.rani} 50%, transparent); animation: rm-ring 3.6s cubic-bezier(.1, .6, .3, 1) infinite; opacity: 0; will-change: transform, opacity; }
 .rm-rings i:nth-child(2) { animation-delay: 1.2s; } .rm-rings i:nth-child(3) { animation-delay: 2.4s; }
 @keyframes rm-ring { 0% { transform: scale(.6); opacity: .95; } 100% { transform: scale(13); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .rm-rings i, .rm-ball, .rm-spot-wrap { animation: none; } .rm-rings i:first-child { opacity: .5; transform: scale(5); } }
@@ -94,6 +95,9 @@ function marker(kind, label) {
 export function createMap(el, onFail = () => {}) {
   if (!hasMap()) return null;
   let map = null, ready = false, want = null, framed = "", marks = {}, first = true, drawn = "", orbiting = false, held = false;
+  // What was last drawn, so a state shown again changes nothing: no resize, no shapes rebuilt, no marker dropped again.
+  let size = "", bottom = null, warm = null, queued = false;
+  const data = {};
   // Night under the dark theme, day under the light one.
   let light = document.documentElement.dataset.theme === "light" ? "day" : "night";
   el.classList.add("rm-host");
@@ -179,32 +183,44 @@ export function createMap(el, onFail = () => {}) {
       delete marks[kind];
       return;
     }
-    if (!marks[kind] || marks[kind].label !== label) {
-      marks[kind]?.remove();
-      marks[kind] = new mapboxgl.Marker({ element: marker(kind, label), anchor }).setLngLat([at.lng, at.lat]).addTo(map);
-      marks[kind].label = label;
-    } else marks[kind].setLngLat([at.lng, at.lat]);
+    if (!marks[kind]) marks[kind] = new mapboxgl.Marker({ element: marker(kind, label), anchor }).setLngLat([at.lng, at.lat]).addTo(map);
+    else {
+      // A new label (the minutes counting down) is written in place: the marker is not dropped in again.
+      const tag = marks[kind].getElement().querySelector(".rm-label");
+      if (tag.textContent !== (label ?? "")) { tag.textContent = label ?? ""; tag.hidden = !label; }
+      const was = marks[kind].getLngLat();
+      if (was.lng !== at.lng || was.lat !== at.lat) marks[kind].setLngLat([at.lng, at.lat]);
+    }
     return marks[kind];
+  }
+
+  /** New shapes for a source only when they differ: each setData re-tiles it and redraws the map. */
+  function shape(id, d) {
+    const k = JSON.stringify(d);
+    if (data[id] === k) return;
+    data[id] = k;
+    map.getSource(id).setData(d);
   }
 
   function draw(s) {
     const mapboxgl = window.mapboxgl;
-    el.style.setProperty("--rm-bottom", (s.bottom ?? 0) + "px");
-    map.resize();
+    if (s.bottom !== bottom) { bottom = s.bottom; el.style.setProperty("--rm-bottom", (s.bottom ?? 0) + "px"); }
+    const now = el.clientWidth + "x" + el.clientHeight;
+    if (now !== size) { size = now; map.resize(); }
     put("rings", s.spot?.asking ? s.spot : null, "", mapboxgl, "center");
     put(s.me?.ball ? "ball" : "me", s.me, s.me?.label, mapboxgl, s.me?.ball ? "center" : "bottom");
     put(s.me?.ball ? "me" : "ball", null);
     put("spot", s.spot, s.spot?.label, mapboxgl);
     put("shelter", s.shelter, s.shelter?.label, mapboxgl);
-    map.getSource("raat-reach").setData(s.reach ? circle(s.reach.lat, s.reach.lng, s.reach.km * 1000) : empty);
-    map.getSource("raat-area").setData(s.area ? circle(s.area.lat, s.area.lng, s.area.radiusM) : empty);
-    map.getSource("raat-warm").setData(s.warm ? point(s.warm) : empty);
-    map.setPaintProperty("raat-warm", "heatmap-opacity", s.warm ? 1 : 0);
+    shape("raat-reach", s.reach ? circle(s.reach.lat, s.reach.lng, s.reach.km * 1000) : empty);
+    shape("raat-area", s.area ? circle(s.area.lat, s.area.lng, s.area.radiusM) : empty);
+    shape("raat-warm", s.warm ? point(s.warm) : empty);
+    if (!!s.warm !== warm) { warm = !!s.warm; map.setPaintProperty("raat-warm", "heatmap-opacity", warm ? 1 : 0); }
     const preset = s.light ? "day" : "night";
     if (preset !== light) { light = preset; map.setConfigProperty("basemap", "lightPreset", light); }
     const to = s.spot ?? s.area;
     const route = s.route?.length > 1 ? line(s.route, false) : s.me && to && s.showLine ? line([[s.me.lng, s.me.lat], [to.lng, to.lat]], true) : null;
-    map.getSource("raat-route").setData(route ?? empty);
+    shape("raat-route", route ?? empty);
     const routeKey = route ? JSON.stringify([route.geometry.coordinates[0], route.geometry.coordinates.length]) : "";
     if (routeKey && routeKey !== drawn) knit();
     drawn = routeKey;
@@ -214,7 +230,7 @@ export function createMap(el, onFail = () => {}) {
     if (s.reach) pts.push(...circle(s.reach.lat, s.reach.lng, s.reach.km * 1000).geometry.coordinates[0].filter((_, i) => i % 16 === 0));
     if (route) pts.push(...route.geometry.coordinates);
     // Also when the space above changes, as when the blanket comes down over the city.
-    const key = JSON.stringify([pts.length, Math.round(s.top ?? 0), ...pts.slice(0, 4).map(p => p.map(v => v.toFixed(3)))]);
+    const key = JSON.stringify([pts.length, Math.round((s.top ?? 0) / 8), ...pts.slice(0, 4).map(p => p.map(v => v.toFixed(3)))]);
     if (pts.length && key !== framed) {
       framed = key;
       held = false;
@@ -233,7 +249,13 @@ export function createMap(el, onFail = () => {}) {
   }
 
   return {
-    show(s) { want = s; if (ready) draw(s); },
+    // However often it is called, the map is drawn at most once a frame, with the newest state.
+    show(s) {
+      want = s;
+      if (!ready || queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; draw(want); });
+    },
     resize() { map?.resize(); },
   };
 }

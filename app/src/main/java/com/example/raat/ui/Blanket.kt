@@ -137,7 +137,9 @@ private fun Blanket(scene: Scene, change: Any, knit: Knit, cloth: Cloth, left: F
         var owed = 0f
         while (true) {
             val still = !now.knitting && now.voice == 0f && !loom.ball.isSpecified
-            if (still && live.quiet > REST && abs(now.rows(clock()) - live.rows) < .2f) {
+            // Pulled up out of sight behind the map: nothing to draw, so leave the phone to the map.
+            val away = now.visible <= 0f && cloth.top <= -cloth.h && !loom.ball.isSpecified
+            if (away || still && live.quiet > REST && abs(now.rows(clock()) - live.rows) < .2f) {
                 // Nobody is touching it and nothing is happening: hang still and let the phone rest.
                 delay(200)
                 last = 0L

@@ -49,12 +49,11 @@ class MainActivity : ComponentActivity(), Actions {
         locate()
         answered(Perm.LOCATION)
     }
-    /** Asked by the ball of wool, it starts listening; asked on the introduction page, it only says yes or no. */
-    private var recordOnYes = false
+    /** Asked after tapping the ball of wool, a yes closes the pop-up and starts listening at once. */
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         micDenied = !it
         answered(Perm.MIC)
-        if (it && recordOnYes) repo.startRecording()
+        if (it && speakAfter) askedDone(Perm.MIC, true)
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered(Perm.NOTIFY) }
 
@@ -94,8 +93,8 @@ class MainActivity : ComponentActivity(), Actions {
                 }
             }
         }
-        // Not over the first screen: asked once they choose to report.
-        if (savedInstanceState == null && repo.state.value.welcomed && !repo.locator.allowed()) askForLocation()
+        // Not over the first screen, which asks on its own way through.
+        if (savedInstanceState == null && repo.state.value.welcomed && !repo.locator.allowed()) offer(Perm.LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
     override fun onStart() {
@@ -153,12 +152,33 @@ class MainActivity : ComponentActivity(), Actions {
 
     private var fromSettings: Perm? = null
 
+    /**
+     * Raat's pop-up for [p], when Android's dialog can still show and they have not said "Not now" in the
+     * last twelve hours: asked when it helps, never nagged.
+     */
+    private fun offer(p: Perm, permission: String) {
+        val first = !asked.getBoolean(permission, false)
+        val snoozed = System.currentTimeMillis() - asked.getLong("later.$p", 0) < 12 * 3_600_000L
+        if ((first || shouldShowRequestPermissionRationale(permission)) && !snoozed) popUp(p)
+    }
+
+    private fun popUp(p: Perm) { perms = perms.copy(asking = p, askingSince = perms.answers[p] ?: 0) }
+
+    /** Tapped to speak without the microphone: once it is allowed, listening starts. */
+    private var speakAfter = false
+
+    override fun askedDone(p: Perm, allowed: Boolean) {
+        perms = perms.copy(asking = null)
+        if (!allowed && (perms.answers[p] ?: 0) <= perms.askingSince) asked.edit().putLong("later.$p", System.currentTimeMillis()).apply()
+        if (p == Perm.MIC && speakAfter && allowed) repo.startRecording()
+        speakAfter = false
+    }
+
     private val appSettings get() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
 
     override fun allowLocation() = ask(Manifest.permission.ACCESS_FINE_LOCATION, ::askForLocation, appSettings, Perm.LOCATION)
 
     override fun allowMic() {
-        recordOnYes = false
         ask(Manifest.permission.RECORD_AUDIO, { askMic.launch(Manifest.permission.RECORD_AUDIO) }, appSettings, Perm.MIC)
     }
 
@@ -183,19 +203,24 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun speak() {
         val ok = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (ok) repo.startRecording() else { recordOnYes = true; askMic.launch(Manifest.permission.RECORD_AUDIO) }
+        if (ok) repo.startRecording() else { speakAfter = true; popUp(Perm.MIC) }
     }
 
     override fun finishSpeaking() {
         repo.finishRecording()
-        askToNotify()
+        offerNotify()
+    }
+
+    /** After a report: Raat's pop-up first, so they know why before Android asks. */
+    private fun offerNotify() {
+        if (Build.VERSION.SDK_INT >= 33 && !perms.notify) offer(Perm.NOTIFY, Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun cancelSpeaking() = repo.cancelRecording()
 
     override fun sendText(text: String) {
         repo.sendText(text)
-        askToNotify()
+        offerNotify()
     }
 
     override fun retry() = repo.retry()

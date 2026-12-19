@@ -41,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,6 +65,7 @@ import com.example.raat.Lang
 import com.example.raat.LocalLang
 import com.example.raat.LocalStrings
 import com.example.raat.Notice
+import com.example.raat.PermText
 import com.example.raat.Place
 import com.example.raat.Recorder
 import com.example.raat.ReportView
@@ -89,6 +91,8 @@ interface Actions : ReportActions, VolunteerActions {
     fun setLang(lang: Lang) {}
     fun welcomed(volunteer: Boolean) {}
     fun allowMic() {}
+    /** A pop-up the app opened itself ([Perms.asking]) has closed, allowed or not. */
+    fun askedDone(p: Perm, allowed: Boolean) {}
     fun dismissNotice() {}
     /** "light", "dark", or "" to follow the phone. */
     fun setLook(look: String) {}
@@ -240,6 +244,21 @@ fun RaatScreen(
     var later by rememberSaveable { mutableStateOf(false) }
     var firstPage by rememberSaveable(startPage) { mutableIntStateOf(startPage) }
     val popUp = !later && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
+    // The permission pop-up: one a page asked for, or one the app opened itself.
+    var asked by remember { mutableStateOf<PermAsk?>(null) }
+    val permsNow by rememberUpdatedState(perms)
+    val askPerm = remember {
+        { p: Perm, text: PermText, then: (Boolean) -> Unit ->
+            if (permsNow.on(p)) then(true) else asked = PermAsk(p, text, permsNow.answers[p] ?: 0, then)
+        }
+    }
+    val strings = stringsFor(state.lang)
+    val ownAsk = perms.asking?.let { p ->
+        remember(p, perms.askingSince, strings) {
+            val text = when (p) { Perm.LOCATION -> strings.pLocation; Perm.MIC -> strings.pMic; Perm.NOTIFY -> strings.pNotifyReport }
+            PermAsk(p, text, perms.askingSince) { go.askedDone(p, it) }
+        }
+    }
     var typing by rememberSaveable { mutableStateOf(false) }
     // Shut when its job or report is over, or something more pressing takes the screen.
     LaunchedEffect(state.chatOpen, here) { if (state.chatOpen && here != At.CHAT) go.openChat(false) }
@@ -261,7 +280,7 @@ fun RaatScreen(
     val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val mapHeight = (LocalConfiguration.current.screenHeightDp * if (LocalConfiguration.current.screenHeightDp < 700) .4f else .44f).dp + status
     var profileOpen by rememberSaveable(profile) { mutableStateOf(profile) }
-    Surface(color = ground, contentColor = Wool) { Box(Modifier.knitted()) {
+    CompositionLocalProvider(LocalAskPerm provides askPerm) { Surface(color = ground, contentColor = Wool) { Box(Modifier.knitted()) {
         // Kept once loaded, and hidden off the map screens, so going back to one is instant.
         if (mapUsed) MapLayer(
             // A night map in the dark look, a day map in the light one.
@@ -290,7 +309,7 @@ fun RaatScreen(
                         At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go, tied = !mapped) }
                         At.LISTEN -> (s.draft as? Draft.Recording)?.let { ListeningScreen(it, go) }
                         At.SEND -> SendingScreen()
-                        At.FIRST -> FirstRun(firstPage, { firstPage = it }, perms, go) { firstPage = FIRST_CHOICE; setVolunteering(true) }
+                        At.FIRST -> FirstRun(firstPage, { firstPage = it }, go) { firstPage = FIRST_CHOICE; setVolunteering(true) }
                         At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go) { setVolunteering(false) }
                         At.PENDING -> PendingScreen(s.pending, go)
                         At.CHAT -> chatFor(s, volunteering)?.let { c ->
@@ -318,8 +337,11 @@ fun RaatScreen(
             ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }, go::setLook, { go.openNgo(true) }) { profileOpen = false }
         }
         // Over everything but an incoming request, which always comes first.
+        PermissionPopup((asked ?: ownAsk).takeIf { here != At.OFFER }, perms, { p ->
+            when (p) { Perm.LOCATION -> go.allowLocation(); Perm.MIC -> go.allowMic(); Perm.NOTIFY -> go.allowNotify() }
+        }) { a, ok -> if (asked === a) asked = null; a.then(ok) }
         if (state.ngoOpen && here != At.OFFER) NgoPage(state.lang, Look.dark, state.ngo, locationOn, go::ngoRegistered) { go.openNgo(false) }
-    } }
+    } } }
 }
 
 /**
