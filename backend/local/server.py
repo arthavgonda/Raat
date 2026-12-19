@@ -117,7 +117,7 @@ if __name__ == "__main__":
     org, link = orgs.create("Demo NGO")
     raat, raat_link = orgs.create("Raat")
     orgs.make_independent(raat["id"])
-    print(f"  No NGO:    approve people who join without a code http://localhost:{PORT}/?coord={raat_link}  (works once)")
+    print(f"  Raat:      the people who help without an NGO, and NGOs to check http://localhost:{PORT}/?coord={raat_link}  (works once)")
     print(f"  Demo NGO:  coordinator link http://localhost:{PORT}/?coord={link}  (works once)\n"
           f"             join link      http://localhost:{PORT}/?join={org['joinCode']}\n  Ctrl+C to stop.")
     try:

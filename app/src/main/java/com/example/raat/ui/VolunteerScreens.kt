@@ -33,6 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import com.example.raat.BuildConfig
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -104,6 +106,9 @@ fun JoinScreen(
         Field(s.inviteCode, code, KeyboardCapitalization.Characters, if (badInvite) s.badInvite else s.inviteHelp, badInvite) { code = it.take(40) }
         PhoneField(s.yourPhone, phone, if (badPhone) s.badPhone else s.phoneHelp, badPhone) { phone = it }
         Blankets(blankets) { blankets = it }
+        // NGOs register and run their dashboard on the website.
+        val web = LocalUriHandler.current
+        LinkButton(s.registerNgo, { runCatching { web.openUri(BuildConfig.API_URL.trimEnd('/') + "/?ngo=new") } })
     }
 }
 

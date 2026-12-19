@@ -218,7 +218,8 @@ def shelters_near(lat, lng, radius_km=25, exclude=()):
     """Ranked by distance, with stale bed counts pushed down rather than hidden."""
     out = []
     for s in _nearby("SHELTER", lat, lng, radius_km):
-        if s["id"] in exclude or s.get("beds", 0) <= 0:
+        # Not offered until whoever runs Raat has checked the NGO that added it.
+        if s["id"] in exclude or s.get("beds", 0) <= 0 or s.get("unchecked"):
             continue
         age_h = (now() - int(s.get("capacityAt", 0))) / 3600
         s["ageMin"] = round(age_h * 60)

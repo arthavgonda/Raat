@@ -34,9 +34,15 @@ shelter, refused help, or not found.
 **An NGO coordinator.** A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
 shelters and free beds, and a button to ask volunteers again when nobody went.
 
-**Anyone can volunteer.** With an NGO's code, they join that NGO, and its coordinator approves them. Without a
-code, they join Raat itself, and the Raat team approves them from the same dashboard. Nobody sees a single
-report before someone has checked them, because volunteers see where vulnerable people sleep.
+**Anyone can volunteer.** No code is needed: they give a name and a phone number and can go on duty at once, in
+Raat's own group, and the Raat team can take anyone out from its dashboard. Before saying yes they see only a
+rough area; the exact spot comes after. An NGO's code is only for joining that NGO, whose coordinator approves
+its own people.
+
+**An NGO registers itself** on the website ("Run an NGO? Register it", also linked from the app) and gets its
+dashboard and join code at once. Until the Raat team has phoned and checked it, two things wait: its shelters
+are not offered to volunteers, since a made-up shelter could lure people, and its dashboard does not show
+reports, which say where people sleep. The Raat team sees new NGOs on its dashboard and checks each with one tap.
 
 ## Built on AWS
 
@@ -84,7 +90,7 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 
 - The dashboard never shows who made a report.
 - A reporter's number goes only to the volunteer who took the job, and is deleted when the job is closed.
-- Volunteers' numbers are seen only by whoever approves them.
+- Volunteers' numbers are seen only by their NGO, or by the Raat team for those without one.
 - Recordings are deleted after a day, everything else after 30 days.
 
 ## Design
@@ -121,7 +127,7 @@ address in your Mapbox account. Without a token the screens show the blanket ins
 Then add the groups that approve volunteers:
 
 ```
-.venv/bin/python ngo.py independent        # Raat's own group, for volunteers with no NGO
+.venv/bin/python ngo.py independent        # Raat's own group: volunteers with no NGO, and NGOs to check
 .venv/bin/python ngo.py add "NGO name"      # an NGO; prints a coordinator link that works once
 .venv/bin/python ngo.py link <id>           # a new coordinator link
 .venv/bin/python ngo.py list

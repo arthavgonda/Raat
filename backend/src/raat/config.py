@@ -6,6 +6,7 @@ BUCKET = os.environ.get("BUCKET", "raat-audio")
 STATE_MACHINE_ARN = os.environ.get("STATE_MACHINE_ARN", "")
 MODEL_ID = os.environ.get("MODEL_ID", "global.anthropic.claude-haiku-5-5")
 INVITE_SHA256 = os.environ.get("INVITE_SHA256", "")
+NGO_SIGNUPS_PER_DAY = 30  # NGOs that may sign themselves up in a day, across the service
 EMERGENCY_NUMBER = os.environ.get("EMERGENCY_NUMBER", "112")
 USE_LOCATION = os.environ.get("USE_LOCATION", "1") == "1"
 

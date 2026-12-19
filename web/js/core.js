@@ -8,12 +8,15 @@ const save = (key, value) => value === null ? localStorage.removeItem(SELF + key
 const wait = ms => new Promise(done => setTimeout(done, ms));
 export const MAX_SECONDS = 30;
 
-// Links people are sent: ?join=CODE to volunteer with an NGO, ?coord=LINK for its coordinator (works once).
-// Taken off the address at once, so the coordinator link isn't left in the history.
+// Links people are sent: ?join=CODE to volunteer with an NGO, ?coord=LINK for its coordinator (works once),
+// ?ngo=new to register an NGO (from the app). Taken off the address at once, so the coordinator link isn't
+// left in the history.
 const params = new URLSearchParams(location.search), linkJoin = params.get("join"), linkCoord = params.get("coord");
-if (linkJoin || linkCoord) {
+const linkNgo = params.get("ngo") === "new";
+if (linkJoin || linkCoord || linkNgo) {
   params.delete("join");
   params.delete("coord");
+  params.delete("ngo");
   history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
 }
 
@@ -24,11 +27,13 @@ export const S = {
   // pending: the NGO they joined, until its coordinator approves them. coordinator: the NGO they run.
   pending: saved("pending") ?? "", coordinator: saved("coord") ?? "", org: null, orgAt: 0, hours: 12, memberOrg: saved("memberOrg") ?? "",
   joinCode: (linkJoin ?? "").toUpperCase(), joinOrg: "",
+  // On the page where an NGO registers itself.
+  registering: linkNgo,
   // travel: foot, cycle, bike or car. onboarded: the last version of the introduction this browser went through.
   // setup: joined just now, the rest of the introduction follows. known: the server has said who this is.
   travel: saved("travel") ?? "", onboarded: +(saved("onboarded") ?? 0), setup: false, known: false,
   // Past the first screen. Anyone who used Raat here before, or came from a join or coordinator link, already is.
-  welcomed: saved("welcomed") === "1" || !!saved("token") || !!linkJoin || !!linkCoord,
+  welcomed: saved("welcomed") === "1" || !!saved("token") || !!linkJoin || !!linkCoord || linkNgo,
   // Each "on", "ask" (the browser will show its prompt), "off" (blocked in its settings) or "none" (not in this browser).
   // answers: how many times each question was answered, so a page knows its own question was.
   perms: { location: "ask", notify: "ask", mic: "ask", answers: {} },
@@ -116,7 +121,7 @@ async function act(work) {
   } catch (e) {
     const notice = { taken: "taken", expired: "expired", not_yours: "expired", bad_invite: "badInvite", bad_phone: "badPhone",
       already_volunteer: "alreadyVolunteer", bad_link: "badLink", not_a_coordinator: "notCoordinator", not_found: "gone",
-      not_unfilled: "alreadyAsking" }[e.code] ?? "offline";
+      not_unfilled: "alreadyAsking", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany" }[e.code] ?? "offline";
     set({ notice, duty: { ...S.duty, offer: null } });
   } finally {
     revision++;
@@ -371,6 +376,17 @@ const coordinate = (method, path, body) => act(async () => set({ org: await ask(
 export const askAgain = id => coordinate("POST", `/org/reports/${id}/again`, {});
 export const setHours = hours => { set({ hours }); watch(); };
 export const approve = id => coordinate("POST", `/org/members/${id}/approve`, {});
+export const checkNgo = id => coordinate("POST", `/org/ngos/${id}/check`, {});
+export const setRegistering = on => set({ registering: on, notice: null });
+
+/** An NGO signs itself up and is its coordinator from now on. */
+export const registerNgo = (name, contact, phone, city) => act(async () => {
+  const org = await ask("POST", "/ngos", { name, contact, phone, city });
+  save("coord", org.name);
+  save("tab", "ngo");
+  save("welcomed", "1");
+  set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo", registering: false, welcomed: true });
+});
 export const removeMember = id => coordinate("POST", `/org/members/${id}/remove`, {});
 export const newJoinCode = () => coordinate("POST", "/org/code", {});
 export const shelterBeds = (id, beds) => coordinate("POST", `/org/shelters/${id}/beds`, { beds });

@@ -77,16 +77,16 @@ def register(_me, _body, _id):
 
 
 def become_volunteer(me, body, _id):
-    """Codes keep strangers from seeing where vulnerable people are. An NGO's join code
-    only puts the person in line for that NGO's coordinator; the operator's own code is
-    for the operator."""
+    """Anyone may help: with no code they are a volunteer at once, in the Raat group, and see a
+    person's exact spot only once they say they will go. An NGO's join code puts them in line for
+    that NGO's coordinator instead; the operator's own code is for the operator."""
     code = _clean(body.get("inviteCode"), 40).upper()
     name = _clean(body.get("name"), 40)
     blankets = _int(body.get("blankets", 1), 0, 50, "blankets")
     travel = _travel(body, required=False)
-    # No code: anyone may offer to help, and waits like an NGO's volunteer until whoever runs Raat approves them.
-    org = orgs.by_code(code) if code else orgs.independent()
-    if not code and not org:
+    # No code: anyone may help, at once, in the Raat group; whoever runs Raat can take them out.
+    org = orgs.by_code(code) if code else orgs.independent(make=True)
+    if code and not org and not (config.INVITE_SHA256 and hmac.compare_digest(sha(code), config.INVITE_SHA256)):
         raise Http(403, "bad_invite")
     if org:
         if not name:
@@ -101,6 +101,9 @@ def become_volunteer(me, body, _id):
         orgs.join(me, org, name, number)
         store.update("DEV", me["id"], "SET blankets = :b" + (", travel = :t" if travel else ""),
                      {":b": blankets, **({":t": travel} if travel else {})})
+        if not code:
+            orgs.approve(org["id"], me["id"])
+            return {"status": "volunteer", "org": org["name"]}
         return {"status": "pending", "org": org["name"]}
     if not config.INVITE_SHA256 or not hmac.compare_digest(sha(code), config.INVITE_SHA256):
         raise Http(403, "bad_invite")
@@ -153,6 +156,31 @@ def become_coordinator(me, body, _id):
     return org_view({**me, "coordOf": org["id"]}, None, None)
 
 
+def register_ngo(me, body, _id):
+    """An NGO signs itself up and runs its dashboard at once. Until whoever runs Raat has phoned and
+    checked it, its shelters are not offered and reports are not shown."""
+    name, contact, city = _clean(body.get("name"), 60), _clean(body.get("contact"), 40), _clean(body.get("city"), 40)
+    if len(name) < 3 or not contact:
+        raise Http(400, "bad_name")
+    number = orgs.phone(body.get("phone"))
+    if not number:
+        raise Http(400, "bad_phone")
+    old = me.get("coordOf") and orgs.get(me["coordOf"])
+    if old and me["id"] in (old.get("coordinators") or ()):
+        raise Http(409, "already_coordinator")
+    if not store.bump_daily(f"NGOS#{me['id']}", 2) or not store.bump_daily("NGOS", config.NGO_SIGNUPS_PER_DAY):
+        raise Http(429, "daily_limit")
+    org = orgs.register(me["id"], name, contact, number, city)
+    return org_view({**me, "coordOf": org["id"]}, None, None)
+
+
+def check_ngo(me, _body, org_id):
+    """Only whoever runs Raat, that is, the coordinators of the Raat group."""
+    if coordinator(me)["id"] != (orgs.independent() or {}).get("id") or not orgs.check(org_id):
+        raise Http(404, "not_found")
+    return org_view(me, None, None)
+
+
 def coordinator(me):
     org = me.get("coordOf") and orgs.get(me["coordOf"])
     if not org or me["id"] not in (org.get("coordinators") or ()):
@@ -167,9 +195,14 @@ def org_view(me, body, _id):
     members, shelters = orgs.members(org["id"]), orgs.shelters(org)
     points = orgs.area(shelters, orgs.with_duty(members))
     names = {m["id"]: m["name"] for m in members}
-    return {"id": org["id"], "name": org["name"], "joinCode": org["joinCode"], "members": members,
-            "shelters": shelters, "hours": hours, "hasArea": bool(points), "now": store.now(),
-            "reports": [report_card(inc, names) for inc in orgs.reports(points, hours)]}
+    checked = not org.get("unchecked")
+    out = {"id": org["id"], "name": org["name"], "joinCode": org["joinCode"], "members": members,
+           "shelters": shelters, "hours": hours, "hasArea": bool(points), "now": store.now(), "checked": checked,
+           # Where people sleep, only for an NGO whoever runs Raat has checked.
+           "reports": [report_card(inc, names) for inc in orgs.reports(points, hours)] if checked else []}
+    if org["id"] == (orgs.independent() or {}).get("id"):
+        out["toCheck"] = orgs.unchecked()
+    return out
 
 
 def report_card(inc, ours):
@@ -189,7 +222,7 @@ def ask_again(me, _body, inc_id):
     org = coordinator(me)
     inc = store.get("INC", inc_id)
     points = orgs.area(orgs.shelters(org), orgs.with_duty(orgs.members(org["id"])))
-    if not inc or not orgs.in_area(points, inc):
+    if not inc or org.get("unchecked") or not orgs.in_area(points, inc):
         raise Http(404, "not_found")
     if not store.reopen(inc, org["name"]):
         raise Http(409, "not_unfilled")
@@ -225,7 +258,7 @@ def add_shelter(me, body, _id):
     if number is None:
         raise Http(400, "bad_phone")
     orgs.add_shelter(org["id"], name, _float(body, "lat", -90, 90), _float(body, "lng", -180, 180),
-                     _int(body.get("beds", 0), 0, 500, "beds"), number)
+                     _int(body.get("beds", 0), 0, 500, "beds"), number, unchecked=bool(org.get("unchecked")))
     return org_view(me, None, None)
 
 
@@ -571,6 +604,8 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("GET", "/orgs/([^/]+)", org_by_code),
     ("GET", "/org", org_view),
     ("POST", "/coordinators", become_coordinator),
+    ("POST", "/ngos", register_ngo),
+    ("POST", "/org/ngos/([^/]+)/check", check_ngo),
     ("POST", "/org/members/([^/]+)/approve", approve_member),
     ("POST", "/org/members/([^/]+)/remove", remove_member),
     ("POST", "/org/code", new_join_code),

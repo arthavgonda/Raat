@@ -4,10 +4,15 @@
   ORG#id    / MEM#devId  someone who used the join code: name, phone, pending or approved
   CODE#code / META       join code -> NGO
   CONF#INDEPENDENT / META   the group people join with no NGO's code, coordinated by whoever runs Raat
+  CONF#UNCHECKED / ORG#id   an NGO that signed itself up, until whoever runs Raat has checked it
 
-A coordinator gets in through a one-time link that whoever runs Raat makes with
-ngo.py. Volunteers see where vulnerable people sleep, so a person who joins can
-do nothing until a coordinator who can phone them approves them.
+An NGO signs itself up on the website and runs its dashboard at once; or whoever runs Raat
+adds one with ngo.py and sends its coordinator a one-time link. Anyone may volunteer without
+an NGO: they are in the Raat group at once, and whoever runs Raat can take them out. With an
+NGO's code they wait until its coordinator, who can phone them, approves them.
+
+Until an NGO that signed itself up is checked, its shelters are not offered to volunteers (a
+made-up shelter could lure people) and its dashboard does not show reports (where people sleep).
 """
 import hashlib
 import hmac
@@ -50,23 +55,63 @@ def by_code(code):
     return org if org and org.get("joinCode") == code else None
 
 
-def independent():
-    """Where people who volunteer without an NGO wait. Whoever runs Raat approves them, as a coordinator would."""
+def independent(make=False):
+    """Where people who volunteer without an NGO go. Whoever runs Raat coordinates it. Made on first use if [make]."""
     link = store.get("CONF", "INDEPENDENT", consistent=False)
-    return link and get(link["orgId"])
+    if link or not make:
+        return link and get(link["orgId"])
+    org_id = _new("Raat volunteers")
+    if not store.put_new({"pk": "CONF#INDEPENDENT", "sk": "META", "orgId": org_id}):
+        store.table().delete_item(Key={"pk": f"ORG#{org_id}", "sk": "META"})  # made at the same moment elsewhere
+    return independent()
 
 
 def make_independent(org_id):
     store.table().put_item(Item={"pk": "CONF#INDEPENDENT", "sk": "META", "orgId": org_id})
 
 
-def create(name):
-    """Returns the NGO and a one-time link token for its first coordinator."""
+def _new(name, **about):
     org_id, code = secrets.token_hex(6), _code()
     store.table().put_item(Item={"pk": f"CODE#{code}", "sk": "META", "orgId": org_id})
     store.put_new({"pk": f"ORG#{org_id}", "sk": "META", "id": org_id, "name": name.strip()[:60],
-                   "joinCode": code, "createdAt": store.now()})
+                   "joinCode": code, "createdAt": store.now(), **about})
+    return org_id
+
+
+def create(name):
+    """Added by whoever runs Raat. Returns the NGO and a one-time link token for its first coordinator."""
+    org_id = _new(name)
     return get(org_id), coordinator_link(org_id)
+
+
+def register(dev_id, name, contact, number, city):
+    """An NGO signing itself up: the person signing up runs it from now on, and it waits to be checked."""
+    about = {"contact": contact, "phone": number, "city": city}
+    org_id = _new(name, unchecked=True, **about)
+    store.table().put_item(Item={"pk": "CONF#UNCHECKED", "sk": f"ORG#{org_id}", "name": name.strip()[:60],
+                                 "at": store.now(), **about})
+    store.update("ORG", org_id, "ADD coordinators :d", {":d": {dev_id}})
+    store.update("DEV", dev_id, "SET coordOf = :o", {":o": org_id})
+    return get(org_id)
+
+
+def unchecked():
+    """NGOs that signed themselves up, oldest first, for whoever runs Raat to phone and check."""
+    items = store.table().query(KeyConditionExpression=Key("pk").eq("CONF#UNCHECKED"))["Items"]
+    return sorted(({"id": i["sk"][4:], "name": i["name"], "contact": i.get("contact", ""), "phone": i.get("phone", ""),
+                    "city": i.get("city", ""), "at": i["at"]} for i in items), key=lambda o: int(o["at"]))
+
+
+def check(org_id):
+    """Checked by whoever runs Raat: its shelters are offered and its dashboard shows reports."""
+    org = get(org_id)
+    if not org or not org.get("unchecked"):
+        return False
+    store.update("ORG", org_id, "REMOVE unchecked")
+    for sid in org.get("shelters") or ():
+        store.update("SHELTER", sid, "REMOVE unchecked")
+    store.table().delete_item(Key={"pk": "CONF#UNCHECKED", "sk": f"ORG#{org_id}"})
+    return True
 
 
 def coordinator_link(org_id):
@@ -151,9 +196,10 @@ def remove(org_id, dev_id):
 
 # -------------------------------------------------------------- shelters ---
 
-def add_shelter(org_id, name, lat, lng, beds, number=""):
+def add_shelter(org_id, name, lat, lng, beds, number="", unchecked=False):
     sid = secrets.token_hex(6)
     store.put_new({"pk": f"SHELTER#{sid}", "sk": "META", "orgId": org_id, "name": name, "nameHi": name,
+                   **({"unchecked": True} if unchecked else {}),
                    "phone": number or "", "lat": store.num(lat), "lng": store.num(lng), "beds": beds,
                    "capacityAt": store.now(),
                    "gsi1pk": f"SHELTER#{geo.geohash(lat, lng, store.NEAR_P)}", "gsi1sk": sid})

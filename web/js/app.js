@@ -436,7 +436,8 @@ const screens = {
     return {
       top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"), field(t.yourName, name),
         !linked && field(t.inviteCode, code, help), field(t.yourPhone, phone, phoneHelp),
-        h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step)],
+        h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step),
+        !linked && !S.coordinator && link(t.registerNgoLink, () => core.setRegistering(true))],
       bottom: [submit],
       update() {
         for (const [el, code, bad, fine] of [[help, "badInvite", t.badInvite, t.inviteHelp], [phoneHelp, "badPhone", t.badPhone, t.phoneHelp]]) {
@@ -444,6 +445,27 @@ const screens = {
           el.classList.toggle("warn", S.notice === code);
         }
         step.update(false);
+        ready();
+      },
+    };
+  },
+
+  /** An NGO signs itself up: its dashboard and join code at once; Raat phones to check it. */
+  register() {
+    const ready = () => { submit.disabled = S.busy || name.value.trim().length < 3 || !contact.value.trim() || digits(phone.value) < 10; };
+    const name = h("input", { maxLength: 60, autocomplete: "organization", oninput: ready });
+    const contact = h("input", { maxLength: 40, autocomplete: "name", oninput: ready });
+    const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: ready });
+    const city = h("input", { maxLength: 40, autocomplete: "address-level2" });
+    const phoneHelp = note(t.ngoPhoneHelp);
+    const submit = main(t.ngoSubmit, () => core.registerNgo(name.value, contact.value, phone.value, city.value));
+    return {
+      top: [rising(t.ngoTitle), body(t.ngoBody, "soft"), field(t.ngoName, name), field(t.contactName, contact),
+        field(t.yourPhone, phone, phoneHelp), field(t.ngoCity, city)],
+      bottom: [submit, link(t.cancel, () => core.setRegistering(false))],
+      update() {
+        text(phoneHelp, S.notice === "badPhone" ? t.badPhone : t.ngoPhoneHelp);
+        phoneHelp.classList.toggle("warn", S.notice === "badPhone");
         ready();
       },
     };
@@ -524,8 +546,9 @@ const screens = {
     const map = chart(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
     const peopleBox = h("div", { className: "manage people-sec" }), sheltersBox = h("div", { className: "manage shelters-sec" });
     // First steps for a new NGO, at the top on a phone and in the left column on a wide screen.
-    const startBox = h("div", { className: "start-box" });
-    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs)), startBox),
+    const startBox = h("div", { className: "start-box" }), checkBox = h("div", { className: "start-box" });
+    let checkSeen = null;
+    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs)), checkBox, startBox),
       legend, map.el, feed, peopleBox, sheltersBox);
 
     // Volunteers: the join link, who is waiting, who is in.
@@ -574,6 +597,7 @@ const screens = {
     const row = r => h("button", { type: "button", className: "report k-" + bucket(r), onclick: () => { sel = r.id; paint(); } },
       h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", r.place, t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
     const queue = (o, list) => {
+      if (o.checked === false) return [note(t.reportsAfterCheck, "warn")];
       if (!o.hasArea) return [note(t.noArea, "warn")];
       if (!list.length) return [note(t.quiet(o.hours))];
       const urgent = list.filter(r => bucket(r) === "need" || bucket(r) === "emergency"), rest = list.filter(r => !urgent.includes(r));
@@ -622,6 +646,18 @@ const screens = {
         feedSeen = f;
         feed.replaceChildren(...[picked ? detail(o, picked) : queue(o, shown)].flat(2).filter(Boolean));
         feed.scrollTop = keep;
+      }
+      // A new NGO waits to be checked; whoever runs Raat sees the ones waiting.
+      const ck = JSON.stringify([o.checked, o.toCheck]);
+      if (ck !== checkSeen) {
+        checkSeen = ck;
+        checkBox.replaceChildren(...[
+          o.checked === false && h("div", { className: "card" }, h("h2", { className: "strong" }, t.notCheckedTitle), note(t.notCheckedBody)),
+          o.toCheck?.length && h("div", { className: "card" }, h("h2", { className: "strong" }, t.toCheckTitle), note(t.toCheckNote),
+            h("ul", { className: "people" }, o.toCheck.map(n => h("li", {},
+              h("div", {}, h("p", { className: "strong" }, n.name), note([n.contact, n.city, t.ago(ago(n.at))].filter(Boolean).join(", ")),
+                h("a", { className: "note", href: "tel:" + n.phone }, n.phone)),
+              h("div", { className: "acts" }, button("patch quiet small", t.checkNgo, () => core.checkNgo(n.id)))))))].filter(Boolean));
       }
       const st = JSON.stringify([o.shelters.length, o.members.map(m => m.status)]);
       if (st !== startSeen) {
@@ -994,6 +1030,7 @@ function where() {
   if (S.duty.offer) return "offer";
   if (S.draft?.kind === "recording") return "listen";
   if (S.draft?.kind === "sending") return "send";
+  if (S.registering) return "register";
   // The first time Raat opens here: report, or volunteer.
   if (!S.welcomed && !core.joined() && !S.report && !S.draft && !S.coordinator && S.tab !== "volunteer") return "first";
   // The introduction, until they have joined and been through what it still has to ask.
@@ -1038,7 +1075,7 @@ function scene(here) {
       return { pattern: fromId(o.id), rows: at => Math.max(0, o.expiresAt - at) / 1000 / (o.offerSeconds ?? 60) * .74 * ROWS, space: .76 };
     }
     case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
-    case "first": case "setup": case "pending": return { pattern: House, visible: .36 };
+    case "first": case "setup": case "pending": case "register": return { pattern: House, visible: .36 };
     case "ngo": return { pattern: House, visible: 0 };
     case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
     default: return { pattern: House, visible: S.typing ? .34 : 1 };
@@ -1142,7 +1179,7 @@ function draw() {
   text($("notice"), notice);
   hide($("notice"), !notice);
   // Both sides, always named, with the one you are on lit. Hidden while one thing needs all the attention.
-  hide($("seg"), ["offer", "listen", "send", "emergency", "first"].includes(here));
+  hide($("seg"), ["offer", "listen", "send", "emergency", "first", "register"].includes(here));
   core.attend(t);
   // Put off with "Later": asked again next visit if something needed is still missing.
   const due = !putOff && (here === "duty" || here === "pending") && core.popUpDue();
