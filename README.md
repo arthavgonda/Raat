@@ -155,7 +155,7 @@ finger. It stops moving after 40 quiet seconds to save battery, and when the pho
 
 ## The web app
 
-Plain JavaScript with no framework. `bundle_web.py` packs the script, styles and Latin fonts into one 106 KB page, and
+Plain JavaScript with no framework. `bundle_web.py` packs the script, styles and Latin fonts into one 107 KB page, and
 a small function with no access to any data serves it from the API's own address.
 
 Browsers stop a page that is closed or asleep, so a volunteer has to keep it open to be asked. It holds the
