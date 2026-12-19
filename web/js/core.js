@@ -142,7 +142,7 @@ async function act(work) {
   } catch (e) {
     const notice = { taken: "taken", expired: "expired", not_yours: "expired", bad_invite: "badInvite", bad_phone: "badPhone",
       already_volunteer: "alreadyVolunteer", bad_link: "badLink", not_a_coordinator: "notCoordinator", not_found: "gone",
-      not_unfilled: "alreadyAsking", chat_closed: "chatClosed", bad_photo: "badPhoto", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany" }[e.code] ?? "offline";
+      not_unfilled: "alreadyAsking", chat_closed: "chatClosed", bad_photo: "badPhoto", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany", runs_ngo: "runsNgo" }[e.code] ?? "offline";
     set({ notice, duty: { ...S.duty, offer: null } });
   } finally {
     revision++;

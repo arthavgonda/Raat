@@ -289,6 +289,9 @@ def set_duty(me, body, _id):
     if not body.get("onDuty"):
         store.update("DEV", me["id"], "SET onDuty = :f REMOVE gsi1pk, gsi1sk", {":f": False})
         return {"onDuty": False}
+    # A coordinator follows the night on the dashboard; requests go to the NGO's volunteers, not to them.
+    if me.get("coordOf"):
+        raise Http(409, "runs_ngo")
     lat, lng = _float(body, "lat", -90, 90), _float(body, "lng", -180, 180)
     store.update("DEV", me["id"],
                  "SET onDuty = :t, lat = :la, lng = :ln, lastSeen = :now, blankets = :b, "

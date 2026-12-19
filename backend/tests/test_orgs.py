@@ -134,3 +134,10 @@ def test_coordinators_find_a_shelter_by_address(w, monkeypatch):
     assert w.call("GET", "/org/places?q=ra", None, coord)[1] == {"places": []}  # too short to search
     assert w.call("GET", f"/org/places?lat={HERE[0]}&lng={HERE[1]}", None, coord)[1] == {"label": "ISBT, Delhi"}
     assert w.call("GET", "/org/places?q=rain+basera", None, w.phone())[0] == 403  # only coordinators
+
+
+def test_a_coordinator_is_not_sent_requests(w):
+    _, coord, _ = ngo(w)
+    w.volunteer(coord) if hasattr(w, "volunteer") else None
+    s, body = w.call("POST", "/duty", {"onDuty": True, "lat": HERE[0], "lng": HERE[1]}, coord)
+    assert s in (403, 409) and body.get("error") in ("runs_ngo", "not_a_volunteer")

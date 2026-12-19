@@ -376,6 +376,7 @@ private fun NoticeBar(n: Notice, dismiss: () -> Unit) {
         Notice.EXPIRED -> s.expired
         Notice.OFFLINE -> s.offline
         Notice.NEED_LOCATION -> s.needLocation
+        Notice.RUNS_NGO -> s.runsNgo
         Notice.ALREADY_VOLUNTEER -> s.alreadyVolunteer
         Notice.REMOVED -> s.removed
         Notice.CHAT_CLOSED -> s.chatClosed

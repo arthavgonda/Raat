@@ -22,7 +22,7 @@ import java.io.IOException
 import java.util.UUID
 
 enum class Fail { LOCATION, NETWORK, LIMIT, BUSY, MIC }
-enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION, CHAT_CLOSED, BAD_PHOTO }
+enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION, CHAT_CLOSED, BAD_PHOTO, RUNS_NGO }
 
 sealed interface Draft {
     data object None : Draft
@@ -376,6 +376,8 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         if (name.isBlank() || name == state.value.ngo) return
         prefs.edit().putString("ngo", name).apply()
         state.update { it.copy(ngo = name) }
+        // Running an NGO takes this phone off duty: its volunteers are asked, and the coordinator watches the dashboard.
+        if (state.value.duty.onDuty) setDuty(false, state.value.duty.blankets)
     }
 
     /** "light", "dark", or "" to follow the phone. */
@@ -455,6 +457,11 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             api.post("/duty", "onDuty" to false)
             state.update { it.copy(duty = it.duty.copy(onDuty = false, offer = null)) }
             locator.stop()
+            return@act
+        }
+        // An NGO's coordinator follows the night on the dashboard; requests go to its volunteers, not to them.
+        if (state.value.ngo.isNotEmpty()) {
+            state.update { it.copy(notice = Notice.RUNS_NGO) }
             return@act
         }
         locator.start()
