@@ -84,7 +84,10 @@ def become_volunteer(me, body, _id):
     name = _clean(body.get("name"), 40)
     blankets = _int(body.get("blankets", 1), 0, 50, "blankets")
     travel = _travel(body, required=False)
-    org = orgs.by_code(code)
+    # No code: anyone may offer to help, and waits like an NGO's volunteer until whoever runs Raat approves them.
+    org = orgs.by_code(code) if code else orgs.independent()
+    if not code and not org:
+        raise Http(403, "bad_invite")
     if org:
         if not name:
             raise Http(400, "bad_name")
@@ -308,7 +311,9 @@ def job_view(inc):
             "place": inc.get("place", ""), **said(inc),
             "reports": inc.get("reports", 1), "maybeDuplicate": bool(inc.get("maybeDuplicateOf")),
             "summaryEn": inc["summaryEn"], "summaryHi": inc["summaryHi"],
-            "shelter": shelter, "audioUrl": audio}
+            "shelter": shelter, "audioUrl": audio,
+            # Only the volunteer on the job gets this view, and the numbers go when it is resolved.
+            "callbackPhones": sorted(inc.get("callbackPhones") or [])}
 
 
 # ---------------------------------------------------------------- jobs ---
@@ -381,6 +386,8 @@ def resolve(me, body, inc_id):
     elif inc.get("shelterId") and body.get("bedsLeft") is not None:
         # The volunteer is standing in the shelter: the freshest count there is.
         store.set_beds(inc["shelterId"], _int(body["bedsLeft"], 0, 500, "beds"))
+    for rep_id in inc.get("phoneReps") or ():
+        store.update("REP", rep_id, "REMOVE callbackPhone")
     worker.signal((store.get("INC", inc_id) or {}).get("taskToken"), "resolved")
     return {"ok": True}
 
@@ -487,7 +494,7 @@ def view_report(me, _body, rep_id):
     out = {"id": rep_id, "status": "RECEIVED", "emergency": bool(rep.get("emergency")),
            "merged": bool(rep.get("merged")), "place": rep.get("place", ""),
            "lat": rep["lat"], "lng": rep["lng"], "heard": rules.tidy(rep.get("text", "")),
-           "timeline": [{"t": rep["createdAt"], "code": "RECEIVED"}],
+           "timeline": [{"t": rep["createdAt"], "code": "RECEIVED"}], "callbackPhone": rep.get("callbackPhone", ""),
            "pollAfter": config.POLL_ACTIVE_S}
     if rep.get("incidentId"):
         inc = store.get("INC", rep["incidentId"])
@@ -499,6 +506,23 @@ def view_report(me, _body, rep_id):
         if inc["status"] in ("RESOLVED", "UNFILLED"):
             out["pollAfter"] = 0
     return out
+
+
+def set_callback(me, body, rep_id):
+    """The reporter's number, if they want the volunteer to be able to call them. Empty takes it away."""
+    rep = _my_report(me, rep_id)
+    raw = str(body.get("phone") or "").strip()
+    number = orgs.phone(raw) if raw else ""
+    if raw and not number:
+        raise Http(400, "bad_phone")
+    if number:
+        store.update("REP", rep_id, "SET callbackPhone = :p", {":p": number})
+    else:
+        store.update("REP", rep_id, "REMOVE callbackPhone")
+    # Read again: the report may have joined an incident meanwhile. The worker does the same after linking.
+    inc_id = (store.get("REP", rep_id) or {}).get("incidentId")
+    store.share_callback(inc_id, rep_id, number, rep.get("callbackPhone", ""))
+    return view_report(me, None, rep_id)
 
 
 def send_volunteer(me, _body, rep_id):
@@ -533,6 +557,7 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("POST", "/duty", set_duty),
     ("POST", "/reports", create_report),
     ("POST", "/reports/([^/]+)/volunteer", send_volunteer),
+    ("POST", "/reports/([^/]+)/phone", set_callback),
     ("POST", "/jobs/([^/]+)/accept", accept),
     ("POST", "/jobs/([^/]+)/decline", decline),
     ("POST", "/jobs/([^/]+)/arrived", arrived),

@@ -364,8 +364,133 @@ def helped():
     return animation("helped", OP, sky, knit, line, ball, layer("sparkle", *sparks, op=OP), markers=[("once", 0, OP)])
 
 
+# Permission scenes. One file each, three parts: "ask" loops while the question is open, then "yes" or "no"
+# plays once and holds. The parts sit apart on the timeline, so a held last frame never shows the next part.
+ASK, YES, NO = (0, 60), (60, 46), (110, 46)
+P_OP = 160
+
+
+def shown(a, b, fade=4):
+    """Opacity keys: hidden, in from frame a, out at frame b."""
+    return keys((0, 0), (a, 0), (a + fade, 100), (b - 1, 100, "hold"), (b, 0))
+
+
+def tick(x, y, at):
+    """The haldi tick that says it worked, popping in at frame [at] of the yes part."""
+    return group(look(circle(0, 0, 21), fill="haldi"), look("M-9,1 L-3,8 L10,-7", line="kohl", width=4.5),
+                 p=(x, y), s=keys((0, [0, 0]), (at, [0, 0], "back"), (at + 10, [100, 100]), (106, [100, 100], "hold"), (110, [0, 0])),
+                 name="tick")
+
+
+def type_box(y=322, w=210):
+    """No: a box to type in slides up, and a line of text is typed into it. Said in words beside it."""
+    text = trim(0, keys((0, 0), (124, 0), (146, 100)))
+    x0 = -w / 2 + 22
+    return group(look(rect(0, 0, w, 48, 15), fill="wool"),
+                 look(f"M{x0},0 L{x0 + 86},0", line="kohl", width=5, lop=55, cut=text),
+                 look(rect(0, 0, 3, 24, 1.5), fill="rani", p=keys((0, [x0 - 2, 0]), (124, [x0 - 2, 0]), (146, [x0 + 90, 0])),
+                      o=keys((0, 100), (148, 100, "hold"), (151, 0, "hold"), (154, 100))),
+                 p=keys((0, [200, y + 50]), (112, [200, y + 50], "out"), (124, [200, y])), o=shown(112, P_OP + 1), name="type box")
+
+
+def cut_line(x0, y0, x1, y1, at):
+    """No: a slash drawn across, a wool line on a pine edge."""
+    d = f"M{x0},{y0} L{x1},{y1}"
+    grow = trim(0, keys((0, 0), (at, 0), (at + 10, 100)))
+    return group(look(d, line="pine", width=13, cut=grow), look(d, line="wool", width=6, cut=trim(0, keys((0, 0), (at, 0), (at + 10, 100)))),
+                 name="slash")
+
+
+def location():
+    """Location. Ask: a pin bobs over a map. Yes: it lands, rings go out, a tick. No: it greys and tips over,
+    and a box to type the place slides up."""
+    rnd = random.Random(5)
+    sky = layer("sky", window(), *night(rnd, P_OP, stars=5, moon=(104, 104), periods=(30, 60)), op=P_OP)
+    at = (200, 236)
+    up = [200, 172]
+    pin = "M0,0 C-7,-12 -22,-24 -22,-41 C-22,-54 -12,-63 0,-63 C12,-63 22,-54 22,-41 C22,-24 7,-12 0,0 Z"
+    board = layer(
+        "map",
+        look(rect(200, 230, 236, 120, 18), fill="wool", fk=-.05, name="map"),
+        look(ell(262, 200, 54, 32), fill="lichen", op=70, name="park"),
+        look("M84,250 C140,232 214,270 316,232 M160,172 C170,208 150,256 158,288", line="seam", width=9, lop=30, name="roads"),
+        look(ell(at[0], at[1] + 3, 36, 11), fill="kohl", op=30, a=(at[0], at[1] + 3), p=(at[0], at[1] + 3),
+             s=keys((0, [62, 62]), (30, [44, 44]), (60, [62, 62]), (68, [100, 100]), (106, [100, 100], "hold"), (110, [62, 62]), (140, [86, 86])),
+             name="shadow"),
+        *[look(ell(*at, 64, 22), line="rani", width=3, lop=keys((0, 0), (t, 0), (t + 1, 80), (t + 30, 0)),
+               a=at, p=at, s=keys((0, [20, 20]), (t, [20, 20], "out"), (t + 30, [190, 190]))) for t in (68, 80)],
+        op=P_OP)
+    marker = layer(
+        "pin",
+        group(look(pin, fill=keys((0, rgb("rani")), (110, rgb("rani")), (136, rgb("seam")))),
+              look(ell(0, -41, 17), fill=keys((0, rgb("wool")), (110, rgb("wool")), (136, rgb("lichen")))),
+              p=keys((0, up), (30, [up[0], up[1] - 12]), (60, up, "in"), (68, list(at)), (106, list(at), "hold"),
+                     (110, up), (126, [up[0] - 10, up[1] + 18], "in"), (140, [at[0] - 36, at[1]])),
+              s=keys((0, [140, 140]), (68, [140, 140]), (71, [165, 118]), (77, [132, 148]), (83, [140, 140]), (106, [140, 140], "hold"), (110, [140, 140])),
+              r=keys((0, 0), (110, 0), (140, -30)), name="pin"),
+        tick(262, 130, 78), op=P_OP)
+    return animation("location", P_OP, sky, board, marker, layer("type", type_box(), op=P_OP),
+                     markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
+
+
+def voice():
+    """The microphone. Ask: sound rings out from it. Yes: it lights up and a level dances beside it, a tick.
+    No: it greys, a slash goes across, and a box to type in slides up."""
+    rnd = random.Random(6)
+    sky = layer("sky", window(), *night(rnd, P_OP, stars=5, moon=None, periods=(30, 60)), op=P_OP)
+    body = keys((0, rgb("wool")), (110, rgb("wool")), (124, rgb("lichen")))
+    grille = keys((0, rgb("kohl")), (60, rgb("kohl")), (68, rgb("rani")), (106, rgb("rani"), "hold"), (110, rgb("kohl")))
+    mic = layer(
+        "mic",
+        look("M146,184 C146,246 254,246 254,184", line="wool", width=9, lop=keys((0, 100), (110, 100), (124, 50))),
+        look("M200,244 L200,282 M170,288 L230,288", line="wool", width=9, lop=keys((0, 100), (110, 100), (124, 50))),
+        look(rect(200, 170, 70, 120, 35), fill=body, op=keys((0, 100), (110, 100), (124, 70)), name="body"),
+        *[look(f"M178,{y} L222,{y}", line=grille, width=4, lop=40) for y in (138, 152, 166, 180)],
+        op=P_OP)
+    arcs = []
+    for side in (-1, 1):
+        for n, r0 in enumerate((52, 76)):
+            x = 200 + side * r0
+            d = f"M{x},{140} Q{x + side * 16},{172} {x},{204}"
+            t = n * 15
+            arcs.append(look(d, line="rani", width=5, lop=keys((0, 25 if n else 85), (15, 85 if n else 25), (30, 25 if n else 85),
+                                                                (45, 85 if n else 25), (60, 25 if n else 85), (64, 0), (106, 0, "hold"),
+                                                                (110, 25 if n else 85), (116, 0))))
+    bars = []
+    for side in (-1, 1):
+        for n in range(3):
+            x = 200 + side * (62 + n * 16)
+            hs = [30, 64, 40, 72, 34, 56, 30] if (n + (side > 0)) % 2 else [56, 30, 70, 38, 62, 32, 56]
+            bars.append(look(rect(x, 172, 9, 40, 4.5), fill="rani", o=shown(64, 107), a=(x, 172), p=(x, 172),
+                             s=keys(*[(64 + 6 * i, [100, h * 2.2]) for i, h in enumerate(hs)])))
+    marks = layer("sound", *arcs, *bars, tick(262, 104, 80), cut_line(150, 104, 254, 262, 114), op=P_OP)
+    return animation("voice", P_OP, sky, mic, marks, layer("type", type_box(330), op=P_OP),
+                     markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
+
+
+def notify():
+    """Notifications. Ask: a bell sways. Yes: it rings hard, with rings either side, a tick. No: it goes still and
+    grey, and a slash goes across."""
+    rnd = random.Random(7)
+    sky = layer("sky", window(), *night(rnd, P_OP, stars=6, moon=None, periods=(30, 60)), op=P_OP)
+    t0 = 62
+    ring = [(t0 + 4 * n, a) for n, a in enumerate([0, -22, 18, -14, 10, -6, 3, 0])]
+    sway = keys((0, -7), (30, 7), (60, -7, "out"), *ring, (106, 0, "hold"), (110, -7, "out"), (124, 0))
+    colour = keys((0, rgb("haldi")), (110, rgb("haldi")), (126, rgb("lichen")))
+    bell = layer(
+        "bell",
+        group(look("M-25,-4 Q-32,8 -25,20 M25,-4 Q32,8 25,20 M-33,-10 Q-43,8 -33,26 M33,-10 Q43,8 33,26", line="haldi", width=2.6,
+                   lop=keys((0, 0), (t0, 0), (t0 + 2, 100), (t0 + 26, 100), (t0 + 34, 0))),
+              look("M-16,8 C-16,-6 -12,-18 0,-18 C12,-18 16,-6 16,8 L20,14 L-20,14 Z", fill=colour),
+              look(ell(0, 18, 9), fill=colour, op=90), look(ell(0, -20, 7), fill=colour),
+              a=(0, -20), p=(200, 138), s=(330, 330), r=sway, name="bell"),
+        op=P_OP)
+    return animation("notify", P_OP, sky, bell, layer("marks", tick(282, 112, 84), cut_line(130, 112, 270, 290, 116), op=P_OP),
+                     markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
+
+
 SCENES = {"welcome": welcome, "permissions": permissions, "waiting": waiting, "searching": searching,
-          "coming": coming, "helped": helped}
+          "coming": coming, "helped": helped, "location": location, "voice": voice, "notify": notify}
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 COPIES = [os.path.join(ROOT, "app", "src", "main", "res", "raw"), os.path.join(ROOT, "web", "lottie")]

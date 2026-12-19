@@ -45,6 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.raat.Duty
 import com.example.raat.Job
+import com.example.raat.dialPhone
+import com.example.raat.shownPhone
 import com.example.raat.Lang
 import com.example.raat.LocalLang
 import com.example.raat.LocalStrings
@@ -78,6 +80,7 @@ interface VolunteerActions {
     fun resolve(outcome: String, bedsLeft: Int?) {}
     fun release() {}
     fun call112() {}
+    fun whatsapp(phone: String) {}
 }
 
 @Composable
@@ -91,16 +94,14 @@ fun JoinScreen(
     var phone by rememberSaveable { mutableStateOf("") }
     var blankets by rememberSaveable { mutableIntStateOf(1) }
     Page(bottom = {
-        MainButton(s.join, { join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && code.isNotBlank())
+        MainButton(s.join, { join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && phone.count(Char::isDigit) >= 10)
     }) {
         Rising(s.joinTitle, MaterialTheme.typography.displaySmall)
         Text(s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
         Field(s.yourName, name, KeyboardCapitalization.Words) { name = it.take(40) }
         Field(s.inviteCode, code, KeyboardCapitalization.Characters, if (badInvite) s.badInvite else s.inviteHelp, badInvite) { code = it.take(40) }
-        Field(s.yourPhone, phone, KeyboardCapitalization.None, if (badPhone) s.badPhone else s.phoneHelp, badPhone, KeyboardType.Phone) {
-            phone = it.filter { c -> c.isDigit() || c in " +-" }.take(16)
-        }
+        PhoneField(s.yourPhone, phone, if (badPhone) s.badPhone else s.phoneHelp, badPhone) { phone = it }
         Blankets(blankets) { blankets = it }
     }
 }
@@ -132,6 +133,13 @@ private fun Field(
         cursorColor = Rani, errorBorderColor = Haldi, errorLabelColor = Haldi, errorCursorColor = Haldi,
     ),
 )
+
+/** Digits, spaces, + and -; the server keeps the digits. */
+@Composable
+internal fun PhoneField(label: String, value: String, help: String, error: Boolean, onChange: (String) -> Unit) =
+    Field(label, value, KeyboardCapitalization.None, help, error, KeyboardType.Phone) {
+        onChange(it.filter { c -> c.isDigit() || c in " +-" }.take(16))
+    }
 
 @Composable
 private fun Blankets(n: Int, onChange: ((Int) -> Unit)?) {
@@ -257,6 +265,14 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions) {
         }
         Tag(j.urgency)
         Text(if (hindi) j.summaryHi else j.summaryEn, style = type.titleLarge)
+        // Only the volunteer on the job sees these, and only until it is over.
+        for (n in j.callbackPhones) {
+            Note(s.cbLeft)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                QuietButton(shownPhone(n), { go.dial(dialPhone(n)) }, Modifier.weight(1.4f), icon = Glyph.Call)
+                QuietButton(s.whatsapp, { go.whatsapp(n) }, Modifier.weight(1f))
+            }
+        }
         Facts(j.said, j.urgency)
         Note(listOfNotNull(j.place.ifBlank { null }, if (j.reports > 1) s.alsoReported(j.reports) else null).joinToString(", "))
         if (j.maybeDuplicate) Text(s.maybeDuplicate, color = Haldi, style = type.bodyMedium)

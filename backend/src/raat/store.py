@@ -377,6 +377,17 @@ def release_claim(inc_id, vol_id, code="RELEASED"):
     ])
 
 
+def share_callback(inc_id, rep_id, number, old=""):
+    """A reporter's number on the open incident, for whichever volunteer goes. Not once it is closed."""
+    if not inc_id:
+        return
+    if old and old != number:
+        update("INC", inc_id, "DELETE callbackPhones :o", {":o": {old}}, cond="attribute_exists(areaCell)")
+    if number:
+        update("INC", inc_id, "ADD callbackPhones :p, phoneReps :r", {":p": {number}, ":r": {rep_id}},
+               cond="attribute_exists(areaCell)")
+
+
 def close_incident(inc_id, vol_id, outcome):
     inc = get("INC", inc_id)
     if not inc or inc.get("claimedBy") != vol_id:
@@ -386,7 +397,7 @@ def close_incident(inc_id, vol_id, outcome):
         {"Update": {
             "Key": {"pk": f"INC#{inc_id}", "sk": "META"},
             "UpdateExpression": ("SET #s = :s, outcome = :o, timeline = list_append(timeline, :e) "
-                                 "REMOVE areaCell"),
+                                 "REMOVE areaCell, callbackPhones"),
             "ConditionExpression": "claimedBy = :v AND #s <> :s",
             "ExpressionAttributeNames": {"#s": "status"},
             "ExpressionAttributeValues": {":s": "RESOLVED", ":o": outcome, ":v": vol_id,

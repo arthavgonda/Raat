@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -68,6 +69,7 @@ import com.airbnb.lottie.compose.rememberLottieAnimatable
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.example.raat.LocalStrings
 import com.example.raat.ONBOARDING_VERSION
+import com.example.raat.PermText
 import com.example.raat.R
 import com.example.raat.State
 import com.example.raat.ui.theme.Fir
@@ -82,8 +84,22 @@ import com.example.raat.ui.theme.Wool
 /** What a volunteer may still have to give, in the order the introduction asks for it. */
 enum class Need { TRAVEL, PERMISSIONS, HOW }
 
-/** Whether this phone lets Raat find the volunteer and ring them. */
-data class Perms(val location: Boolean = true, val notify: Boolean = true)
+enum class Perm { LOCATION, MIC, NOTIFY }
+
+/**
+ * Whether this phone lets Raat find the person, hear them and ring them. [answers] counts the times
+ * Android's dialog (or settings) gave an answer, so a page knows its question was answered while it showed.
+ */
+data class Perms(
+    val location: Boolean = true, val notify: Boolean = true, val mic: Boolean = true,
+    val answers: Map<Perm, Int> = emptyMap(),
+) {
+    fun on(p: Perm) = when (p) {
+        Perm.LOCATION -> location
+        Perm.MIC -> mic
+        Perm.NOTIFY -> notify
+    }
+}
 
 val State.joined get() = isVolunteer || pending.isNotEmpty()
 
@@ -126,7 +142,8 @@ fun Lottie(@RawRes res: Int, size: Dp, modifier: Modifier = Modifier, intro: Str
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(res))
     val anim = rememberLottieAnimatable()
     val calm = LocalCalm.current
-    LaunchedEffect(composition, calm) {
+    // A new part (asking, then yes or no) starts from its own first frame.
+    LaunchedEffect(composition, calm, intro, loop, once) {
         val c = composition ?: return@LaunchedEffect
         if (calm) {
             val m = (intro ?: once)?.let(c::getMarker)
@@ -139,6 +156,108 @@ fun Lottie(@RawRes res: Int, size: Dp, modifier: Modifier = Modifier, intro: Str
     }
     Box(modifier.size(size).clearAndSetSemantics {}) { LottieAnimation(composition, { anim.progress }, Modifier.fillMaxSize()) }
 }
+
+private val scene = mapOf(Perm.LOCATION to R.raw.location, Perm.MIC to R.raw.voice, Perm.NOTIFY to R.raw.notify)
+
+/**
+ * One permission, on a page of its own. While asking, its scene loops; once Android's dialog
+ * answers, it plays yes or no and holds, and the words say what happens now. A no is never a dead
+ * end: Next carries on, and the way around it is said (type the place, keep the app open).
+ * [since] is the count of answers when the page opened, so an earlier no does not show as this one's.
+ */
+@Composable
+fun PermissionPage(p: Perm, text: PermText, perms: Perms, since: Int, allow: () -> Unit, next: () -> Unit) {
+    val s = LocalStrings.current
+    val state = when {
+        perms.on(p) -> "yes"
+        (perms.answers[p] ?: 0) > since -> "no"
+        else -> "ask"
+    }
+    val (title, body) = when (state) {
+        "yes" -> text.yes to text.yesWhy
+        "no" -> text.no to text.noWhy
+        else -> text.ask to text.askWhy
+    }
+    Page(bottom = {
+        if (state == "ask") {
+            MainButton(s.permAllow, allow)
+            LinkButton(s.notNow, next, Modifier.align(Alignment.CenterHorizontally))
+        } else {
+            MainButton(s.obNext, next)
+            if (state == "no") LinkButton(s.tryAgain, allow, Modifier.align(Alignment.CenterHorizontally))
+        }
+    }) {
+        Lottie(
+            scene.getValue(p), 200.dp, Modifier.align(Alignment.CenterHorizontally),
+            loop = "ask".takeIf { state == "ask" }, once = state.takeIf { it != "ask" },
+        )
+        AnimatedContent(title to body, label = "answer", transitionSpec = { fadeIn(tween(260, 120)) togetherWith fadeOut(tween(120)) }) { (t, b) ->
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
+                Rising(t, MaterialTheme.typography.displaySmall)
+                Text(b, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+/** The pages of the first open, before it splits into reporting and volunteering. */
+const val FIRST_WELCOME = 0
+const val FIRST_LOCATION = 1
+const val FIRST_CHOICE = 2
+const val FIRST_MIC = 3
+
+/**
+ * The first time the app opens: what Raat is, where they are, then which way in. Reporting goes on
+ * to the microphone and then the report screen; volunteering goes to the volunteer introduction.
+ * Emergency help is on every page, so someone with an emergency is never held up.
+ */
+@Composable
+fun FirstRun(page: Int, setPage: (Int) -> Unit, perms: Perms, go: Actions, volunteer: () -> Unit) {
+    val s = LocalStrings.current
+    BackHandler(page > FIRST_WELCOME) { setPage(if (page == FIRST_MIC) FIRST_CHOICE else page - 1) }
+    // Answers given before the page opened are not this page's answers.
+    val since = remember(page) { perms.answers }
+    Column(Modifier.fillMaxSize()) {
+        if (page > FIRST_WELCOME) BackBar { setPage(if (page == FIRST_MIC) FIRST_CHOICE else page - 1) }
+        AnimatedContent(
+            page, Modifier.weight(1f), label = "first",
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(320)) { it / 5 * dir } + fadeIn(tween(240, 80))) togetherWith
+                    (slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(120)))
+            },
+        ) { at ->
+            when (at) {
+                FIRST_WELCOME -> Page(bottom = {
+                    MainButton(s.obStart, { setPage(FIRST_LOCATION) })
+                    EmergencyBar(go::call112)
+                }) {
+                    Lottie(R.raw.welcome, 200.dp, Modifier.align(Alignment.CenterHorizontally), intro = "intro", loop = "loop")
+                    Rising(s.firstTitle, MaterialTheme.typography.displaySmall)
+                    Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+                }
+                FIRST_LOCATION -> PermissionPage(Perm.LOCATION, s.pLocation, perms, since[Perm.LOCATION] ?: 0, go::allowLocation) {
+                    setPage(FIRST_CHOICE)
+                }
+                FIRST_CHOICE -> Page(bottom = {
+                    MainButton(s.firstReport, { setPage(FIRST_MIC) })
+                    QuietButton(s.firstVolunteer, volunteer, Modifier.fillMaxWidth())
+                    EmergencyBar(go::call112)
+                }) {
+                    Lottie(R.raw.welcome, 160.dp, Modifier.align(Alignment.CenterHorizontally), loop = "loop")
+                    Rising(s.choiceTitle, MaterialTheme.typography.displaySmall)
+                    Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+                }
+                else -> PermissionPage(Perm.MIC, s.pMic, perms, since[Perm.MIC] ?: 0, go::allowMic) { go.welcomed(false) }
+            }
+        }
+    }
+}
+
+/** Back, on its own: the first-open pages branch, so there is no count to show. */
+@Composable
+private fun BackBar(back: () -> Unit) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp)) { RoundButton(Glyph.Back, LocalStrings.current.back, true, back) }
 
 /** The volunteer introduction, always these four steps, so the count never changes under them. */
 private val STEPS = listOf("DETAILS", Need.TRAVEL.name, Need.PERMISSIONS.name, Need.HOW.name)
@@ -155,9 +274,8 @@ fun SetupScreen(
     val str = LocalStrings.current
     val joined = s.joined
     var page by rememberSaveable { mutableIntStateOf(0) }
-    // Asked on this visit: the main button moves on to the next permission, then to Next.
-    var askedLocation by rememberSaveable { mutableStateOf(false) }
-    var askedNotify by rememberSaveable { mutableStateOf(false) }
+    // The permissions step shows one page per permission that was off when it opened.
+    var permPage by rememberSaveable { mutableIntStateOf(0) }
     // On joining, the first step that still needs an answer.
     LaunchedEffect(joined) {
         if (joined && page == 0) page = when {
@@ -167,12 +285,18 @@ fun SetupScreen(
         }
     }
     LaunchedEffect(page) { if (page >= STEPS.size) go.finishSetup() }
-    BackHandler(page in 1 until STEPS.size) { page-- }
+    BackHandler(page in 1 until STEPS.size) { if (STEPS[page] == Need.PERMISSIONS.name && permPage > 0) permPage-- else page-- }
     val at = page.coerceAtMost(STEPS.lastIndex)
     // Each step keeps what was typed or picked when they come back to it.
     val kept = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
-        StepBar(at, STEPS.size) { if (page == 0) exit() else page-- }
+        StepBar(at, STEPS.size) {
+            when {
+                page == 0 -> exit()
+                STEPS[page] == Need.PERMISSIONS.name && permPage > 0 -> permPage--
+                else -> page--
+            }
+        }
         AnimatedContent(
             at, Modifier.weight(1f), label = "setup",
             transitionSpec = {
@@ -190,22 +314,18 @@ fun SetupScreen(
                         TravelPart(s.travel, busy, go::setTravel, big = true)
                     }
                     Need.PERMISSIONS.name -> {
-                        val ask = when {
-                            !perms.location && !askedLocation -> "location"
-                            !perms.notify && !askedNotify -> "notify"
-                            else -> null
-                        }
-                        Page(bottom = {
-                            if (ask == null) MainButton(str.obNext, { page++ })
-                            else {
-                                MainButton(str.permAllow, {
-                                    if (ask == "location") { askedLocation = true; go.allowLocation() } else { askedNotify = true; go.allowNotify() }
-                                })
-                                LinkButton(str.notNow, { page++ }, Modifier.align(Alignment.CenterHorizontally))
-                            }
-                        }) {
+                        // Fixed when the step opens, so allowing one does not make its page vanish under them.
+                        val asking = rememberSaveable { listOf(Perm.LOCATION, Perm.NOTIFY).filterNot(perms::on) }
+                        val since = remember { perms.answers }
+                        val p = asking.getOrNull(permPage)
+                        if (p == null) Page(bottom = { MainButton(str.obNext, { page++ }) }) {
                             Lottie(R.raw.permissions, 160.dp, Modifier.align(Alignment.CenterHorizontally))
                             PermissionsPart(perms, onlyMissing = false, go, big = true)
+                        } else key(p) {
+                            PermissionPage(
+                                p, if (p == Perm.LOCATION) str.pLocationDuty else str.pNotify, perms, since[p] ?: 0,
+                                if (p == Perm.LOCATION) go::allowLocation else go::allowNotify,
+                            ) { if (permPage < asking.lastIndex) permPage++ else page++ }
                         }
                     }
                     else -> Page(bottom = { MainButton(str.obFinish, { page++ }) }) {
@@ -224,24 +344,6 @@ private fun StepBar(at: Int, total: Int, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         RoundButton(Glyph.Back, LocalStrings.current.back, true, back)
         Dots(at, total, Modifier.weight(1f))
-    }
-}
-
-/**
- * The first time the app opens: what Raat is, and which way in. Reporting is the bigger button
- * and one tap away, so someone with an emergency is not held up. The language is in the top bar.
- */
-@Composable
-fun FirstScreen(report: () -> Unit, volunteer: () -> Unit, call112: () -> Unit) {
-    val s = LocalStrings.current
-    Page(bottom = {
-        MainButton(s.firstReport, report)
-        QuietButton(s.firstVolunteer, volunteer, Modifier.fillMaxWidth())
-        EmergencyBar(call112)
-    }) {
-        Lottie(R.raw.welcome, 200.dp, Modifier.align(Alignment.CenterHorizontally), intro = "intro", loop = "loop")
-        Rising(s.firstTitle, MaterialTheme.typography.displaySmall)
-        Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

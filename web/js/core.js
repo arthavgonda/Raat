@@ -30,7 +30,8 @@ export const S = {
   // Past the first screen. Anyone who used Raat here before, or came from a join or coordinator link, already is.
   welcomed: saved("welcomed") === "1" || !!saved("token") || !!linkJoin || !!linkCoord,
   // Each "on", "ask" (the browser will show its prompt), "off" (blocked in its settings) or "none" (not in this browser).
-  perms: { location: "ask", notify: "ask" },
+  // answers: how many times each question was answered, so a page knows its own question was.
+  perms: { location: "ask", notify: "ask", mic: "ask", answers: {} },
   busy: false, notice: null, place: null, locating: false, blocked: false, micDenied: false, playing: false,
 };
 if (saved("report")) S.report = { id: saved("report"), status: "RECEIVED", timeline: [] };
@@ -134,11 +135,13 @@ export function locate() {
     const old = S.place;
     if (old && timestamp - old.at < 20000 && c.accuracy > old.accuracy) return;
     set({ locating: false, place: { lat: c.latitude, lng: c.longitude, accuracy: Math.round(c.accuracy), at: timestamp } });
+    if (askingFor.has("location")) answered("location");
   }, e => {
     if (e.code === e.PERMISSION_DENIED) {
       navigator.geolocation.clearWatch(watcher);
       watcher = null;
       set({ locating: false, blocked: true });
+      if (askingFor.has("location")) answered("location");
     }
   }, { enableHighAccuracy: true, maximumAge: 10000 });
 }
@@ -266,6 +269,8 @@ async function send(report) {
   return "NETWORK";
 }
 
+/** The reporter's number for the volunteer who goes, or empty to take it back. */
+export const setCallback = phone => act(async () => set({ report: await ask("POST", `/reports/${S.report.id}/phone`, { phone: phone.trim() }) }));
 export const volunteerToo = () => act(async () => set({ report: await ask("POST", `/reports/${S.report.id}/volunteer`, {}) }));
 export function newReport() {
   revision++;
@@ -279,13 +284,14 @@ export const join = (name, inviteCode, blankets, phone = "") => act(async () => 
   const r = await ask("POST", "/volunteers", { name: name.trim(), inviteCode: inviteCode.trim(), blankets, phone: phone.trim(), ...(S.travel && { travel: S.travel }) });
   const duty = { ...S.duty, name: name.trim(), blankets };
   // The rest of the introduction carries on as pages.
+  save("welcomed", "1");
   if (r.status === "pending") {
     save("pending", r.org);
-    return set({ pending: r.org, duty, setup: true, known: true });
+    return set({ pending: r.org, duty, setup: true, known: true, welcomed: true });
   }
   save("member", "1");
   save("pending", null);
-  set({ member: true, pending: "", duty, setup: true, known: true });
+  set({ member: true, pending: "", duty, setup: true, known: true, welcomed: true });
 });
 /** Saved on the server, where dispatch uses it for how far to ask them and when they would arrive. */
 export const setTravel = travel => act(async () => {
@@ -300,18 +306,48 @@ export function finishSetup() {
 }
 
 /** What this browser lets Raat do, kept up to date as the person changes it. */
-let permsWatched = false;
+let permsWatched = false, micOn = false;
+const askingFor = new Set();
+const state = q => !q ? "ask" : q.state === "granted" ? "on" : q.state === "denied" ? "off" : "ask";
 export async function checkPerms() {
   const geo = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
-  if (geo && !permsWatched) { permsWatched = true; geo.onchange = checkPerms; }
+  // Firefox cannot be asked about the microphone; then only a yes on this visit is known.
+  const mic = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
+  if (geo && !permsWatched) { permsWatched = true; geo.onchange = checkPerms; if (mic) mic.onchange = checkPerms; }
   const n = window.Notification?.permission;
   set({ perms: {
-    location: !geo ? "ask" : geo.state === "granted" ? "on" : geo.state === "denied" ? "off" : "ask",
+    location: S.place ? "on" : state(geo),
     notify: !n ? "none" : n === "granted" ? "on" : n === "denied" ? "off" : "ask",
+    mic: micOn ? "on" : !navigator.mediaDevices?.getUserMedia ? "none" : state(mic),
+    answers: S.perms.answers,
   } });
 }
-export const allowLocation = () => { locate(); setTimeout(checkPerms, 1500); };
-export const allowNotify = () => window.Notification?.requestPermission().then(checkPerms);
+/** A page asking for [k] plays its yes or no once the browser's question has been answered. */
+function answered(k) {
+  askingFor.delete(k);
+  S.perms.answers[k] = (S.perms.answers[k] ?? 0) + 1;
+  checkPerms();
+}
+export function allowLocation() {
+  askingFor.add("location");
+  if (S.place) return answered("location");
+  // Blocked earlier: watching again fails at once, which counts as the answer.
+  if (watcher !== null) { navigator.geolocation.clearWatch(watcher); watcher = null; }
+  locate();
+}
+export const allowNotify = () => window.Notification?.requestPermission().then(() => answered("notify"));
+/** Asked on its own page: says yes or no, and lets the microphone go again at once. */
+export async function allowMic() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(track => track.stop());
+    micOn = true;
+    set({ micDenied: false });
+  } catch {
+    set({ micDenied: true });
+  }
+  answered("mic");
+}
 /** Joined one NGO and would rather use another code. */
 export const otherCode = () => set({ pending: "", joinCode: "", joinOrg: "" });
 
@@ -354,12 +390,12 @@ export async function shareLink(t) {
   await navigator.clipboard?.writeText(url).catch(() => {});
   set({ notice: "copied" });
 }
-/** From the first screen: reporting asks for location straight away; volunteers are asked on a page that says why. */
+/** Past the first pages, which asked for location and the microphone on pages of their own. */
 export function welcome(tab) {
   save("welcomed", "1");
   set({ welcomed: true });
   openTab(tab);
-  if (tab === "report") locate();
+  if (tab === "report" && S.perms.location === "on") locate();
 }
 
 export function openTab(tab) {

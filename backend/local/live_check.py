@@ -73,11 +73,15 @@ def main(recording):
             else {"text": "Ek buzurg aadmi footpath par so rahe hain, bahut thand hai, kambal nahi hai"}
         call("POST", "/reports", reporter, id=rep, lat=LAT, lng=LNG, accuracy=10, place="Test", **said)
         say("report sent")
+        number = call("POST", f"/reports/{rep}/phone", reporter, phone="98111 22333")["callbackPhone"]
+        say("the reporter leaves a number:", number)
 
         offer = until("both volunteers' phones buzz together", lambda: call("GET", "/duty", far)["offer"] and call("GET", "/duty", near)["offer"], 120)
         say("  says:", offer["summaryEn"], "|", offer["summaryHi"], "|", offer["urgency"], "| asked together:", offer.get("askedTogether"))
+        assert "callbackPhones" not in offer, "an offer must not carry the reporter's number"
         job = call("POST", f"/jobs/{rep}/accept", far)["job"]
-        say("the further volunteer taps first and gets it")
+        say("the further volunteer taps first and gets it, with the reporter's number:", job["callbackPhones"])
+        assert job["callbackPhones"] == [number], job["callbackPhones"]
         until("the other volunteer's request goes away", lambda: not call("GET", "/duty", near)["offer"], 30)
         if job["audioUrl"]:
             with urllib.request.urlopen(job["audioUrl"], timeout=30) as r:
@@ -88,6 +92,8 @@ def main(recording):
         call("POST", f"/jobs/{rep}/resolve", far, outcome="BLANKET")
         done = until("the reporter sees it resolved", lambda: (v := call("GET", f"/reports/{rep}", reporter))["status"] == "RESOLVED" and v, 30)
         say("  steps:", " > ".join(s["code"] for s in done["timeline"]))
+        assert done["callbackPhone"] == "", "the number must go when the job is resolved"
+        say("the reporter's number is gone once it is resolved")
         row = boto3.resource("dynamodb", region_name=REGION).Table(outputs["TableName"]).get_item(Key={"pk": f"INC#{rep}", "sk": "META"})["Item"]
         say("  judged by:", row["triagedBy"])
     finally:

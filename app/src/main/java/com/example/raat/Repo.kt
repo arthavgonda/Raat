@@ -268,6 +268,12 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         setReport(parseReport(api.post("/reports/$id/volunteer")))
     }
 
+    /** The reporter's number for the volunteer who goes, or empty to take it back. */
+    fun setCallback(phone: String) = act {
+        val id = state.value.report?.id ?: return@act
+        setReport(parseReport(api.post("/reports/$id/phone", "phone" to phone.trim())))
+    }
+
     fun clearReport() {
         revision++
         prefs.edit().remove("report").apply()
@@ -288,14 +294,15 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             "phone" to phone.trim(), *(if (travel.isEmpty()) arrayOf() else arrayOf("travel" to travel)))
         val duty = Duty(name = name.trim(), blankets = blankets)
         // The rest of the introduction carries on as pages.
+        prefs.edit().putBoolean("welcomed", true).apply()
         if (r.optString("status") == "pending") {
             val org = r.optString("org")
             prefs.edit().putString("pending", org).apply()
-            state.update { it.copy(pending = org, duty = duty, setup = true, known = true) }
+            state.update { it.copy(pending = org, duty = duty, setup = true, known = true, welcomed = true) }
             watch()
         } else {
             prefs.edit().putBoolean("volunteer", true).remove("pending").apply()
-            state.update { it.copy(isVolunteer = true, pending = "", duty = duty, setup = true, known = true) }
+            state.update { it.copy(isVolunteer = true, pending = "", duty = duty, setup = true, known = true, welcomed = true) }
         }
     }
 

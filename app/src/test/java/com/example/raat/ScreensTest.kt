@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.example.raat.ui.Actions
 import com.example.raat.ui.LocalCalm
 import com.example.raat.ui.LocalNow
+import com.example.raat.ui.Perm
 import com.example.raat.ui.Perms
 import com.example.raat.ui.RaatScreen
 import com.example.raat.ui.theme.RaatTheme
@@ -41,7 +42,7 @@ class ScreensTest {
         said = Said(1, true, listOf("elderly", "shivering", "no_blanket")))
     private val job = Job("i1", "CLAIMED", "high", place.lat, place.lng, place.label, 1, 2, true, offer.summaryEn, offer.summaryHi,
         Shelter("Demo shelter B", "डेमो आश्रय B", "", 0.0, 0.0, 32, 1250), "http://x/a.m4a",
-        said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")))
+        said = Said(1, true, listOf("asleep", "elderly", "shivering", "no_blanket")), callbackPhones = listOf("919811122333"))
     private val vol = State(isVolunteer = true, duty = Duty(true, 3, "Imran"))
 
     private val screens = mapOf(
@@ -52,6 +53,7 @@ class ScreensTest {
         "04-asking" to (State(report = report.copy(timeline = steps("RECEIVED", "LOOKING", "OFFERED:3", "NO_REPLY", "OFFERED:2"))) to false),
         "05-coming" to (State(report = report.copy(status = "CLAIMED", volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60, timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"))) to false),
         "06-resolved" to (State(report = report.copy(status = "RESOLVED", outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
+        "06-shared" to (State(report = report.copy(callbackPhone = "9811122333", timeline = steps("RECEIVED", "LOOKING", "OFFERED:3"))) to false),
         "07-emergency" to (State(report = report.copy(status = "EMERGENCY", emergency = true, timeline = steps("RECEIVED", "EMERGENCY"))) to false),
         "09-off-duty" to (State(isVolunteer = true, duty = Duty(false, 2, "Imran")) to true),
         "10-on-duty" to (vol to true),
@@ -68,13 +70,27 @@ class ScreensTest {
         "20-travel" to (State(pending = "Goonj Dehradun", setup = true, known = true, travel = "") to true),
         "21-popup-travel" to (State(isVolunteer = true, known = true, onboarded = 2, duty = Duty(false, 2, "Imran")) to true),
         "22-permissions" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
-        "22-permissions-half" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
+        "22-permissions-yes" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
         "23-set" to (State(isVolunteer = true, known = true, onboarded = 2, travel = "cycle", duty = Duty(false, 2, "Imran")) to true),
         "24-how" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
+        // The first-open pages. Each permission page is drawn asking, then refused, then allowed.
+        "25-location" to (State(welcomed = false) to false),
+        "26-location-no" to (State(welcomed = false) to false),
+        "27-location-yes" to (State(welcomed = false) to false),
+        "28-choice" to (State(welcomed = false) to false),
+        "29-mic" to (State(welcomed = false) to false),
+        "30-mic-no" to (State(welcomed = false) to false),
     )
 
+    private val firstPage = mapOf("25-location" to 1, "26-location-no" to 1, "27-location-yes" to 1, "28-choice" to 2, "29-mic" to 3, "30-mic-no" to 3)
+
     /** What the phone allows, where it matters to the screen. */
-    private val perms = mapOf("19-popup" to Perms(notify = false), "22-permissions" to Perms(location = false, notify = false), "22-permissions-half" to Perms(notify = false))
+    private val perms = mapOf(
+        "19-popup" to Perms(notify = false), "22-permissions" to Perms(location = false, notify = false),
+        "22-permissions-yes" to Perms(notify = false),
+        "25-location" to Perms(location = false), "26-location-no" to Perms(location = false, answers = mapOf(Perm.LOCATION to 1)),
+        "29-mic" to Perms(mic = false), "30-mic-no" to Perms(mic = false, answers = mapOf(Perm.MIC to 1)),
+    )
 
     private fun draw(folder: String, lang: Lang, calm: Boolean = false) {
         val out = File("build/screens/$folder").apply { mkdirs() }
@@ -85,7 +101,7 @@ class ScreensTest {
             RaatTheme {
                 CompositionLocalProvider(LocalNow provides { now }, LocalCalm provides calm) {
                     RaatScreen(state.copy(lang = lang), place, true, false, false, volunteering, {}, object : Actions {},
-                        perms[showing.value] ?: Perms())
+                        perms[showing.value] ?: Perms(), firstPage[showing.value] ?: 0)
                 }
             }
         }

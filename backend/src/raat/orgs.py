@@ -3,6 +3,7 @@
   ORG#id    / META       name, join code, coordinators, shelters
   ORG#id    / MEM#devId  someone who used the join code: name, phone, pending or approved
   CODE#code / META       join code -> NGO
+  CONF#INDEPENDENT / META   the group people join with no NGO's code, coordinated by whoever runs Raat
 
 A coordinator gets in through a one-time link that whoever runs Raat makes with
 ngo.py. Volunteers see where vulnerable people sleep, so a person who joins can
@@ -47,6 +48,16 @@ def by_code(code):
     link = store.get("CODE", code, consistent=False)
     org = link and get(link["orgId"])
     return org if org and org.get("joinCode") == code else None
+
+
+def independent():
+    """Where people who volunteer without an NGO wait. Whoever runs Raat approves them, as a coordinator would."""
+    link = store.get("CONF", "INDEPENDENT", consistent=False)
+    return link and get(link["orgId"])
+
+
+def make_independent(org_id):
+    store.table().put_item(Item={"pk": "CONF#INDEPENDENT", "sk": "META", "orgId": org_id})
 
 
 def create(name):

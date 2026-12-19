@@ -132,23 +132,69 @@ let player = null, playing = [];
 const loadPlayer = () => player ??= new Promise((done, fail) =>
   document.head.append(h("script", { src: PLAYER, onload: () => done(window.lottie), onerror: () => { player = null; fail(); } })));
 
-/** Plays its intro once and then loops. With motion turned down it shows the end of the intro, still. */
-function lottie(name, size, { intro, loop } = {}) {
+/**
+ * Plays its intro once and then loops, or plays a part once and holds. box.play() switches part, as a
+ * permission page does when the answer comes. With motion turned down it shows the end of the part, still.
+ */
+function lottie(name, size, want = {}) {
   const box = h("div", { className: "anim", "aria-hidden": "true" });
   box.style.width = box.style.height = size + "px";
-  Promise.all([loadPlayer(), fetch(SCENE(name)).then(r => r.ok ? r.json() : Promise.reject(r.status))]).then(([lib, data]) => {
-    if (!box.isConnected) return;
-    const a = lib.loadAnimation({ container: box, renderer: "svg", loop: false, autoplay: false, animationData: data });
-    playing.push(a);
-    const mark = n => data.markers?.find(m => m.cm === n), seg = m => [m.tm, m.tm + m.dr];
-    if (isCalm()) return a.goToAndStop(intro && mark(intro) ? mark(intro).tm + mark(intro).dr : 0, true);
-    const keepGoing = () => { a.loop = true; loop && mark(loop) ? a.playSegments(seg(mark(loop)), true) : a.goToAndPlay(0, true); };
-    if (!intro || !mark(intro)) return keepGoing();
-    a.addEventListener("complete", function once() { a.removeEventListener("complete", once); keepGoing(); });
+  let a = null, data = null, then = null;
+  const mark = n => n && data.markers?.find(m => m.cm === n), seg = m => [m.tm, m.tm + m.dr];
+  const run = () => {
+    if (then) { a.removeEventListener("complete", then); then = null; }
+    const { intro, loop, once } = want, end = mark(intro) || mark(once);
+    if (isCalm()) return a.goToAndStop(end ? end.tm + end.dr - 1 : 0, true);
+    if (mark(once)) { a.loop = false; return a.playSegments(seg(mark(once)), true); }
+    const keepGoing = () => { a.loop = true; mark(loop) ? a.playSegments(seg(mark(loop)), true) : a.goToAndPlay(0, true); };
+    if (!mark(intro)) return keepGoing();
+    a.loop = false;
+    then = () => { a.removeEventListener("complete", then); then = null; keepGoing(); };
+    a.addEventListener("complete", then);
     a.playSegments(seg(mark(intro)), true);
+  };
+  box.play = next => { want = next; if (a) run(); };
+  Promise.all([loadPlayer(), fetch(SCENE(name)).then(r => r.ok ? r.json() : Promise.reject(r.status))]).then(([lib, json]) => {
+    if (!box.isConnected) return;
+    data = json;
+    a = lib.loadAnimation({ container: box, renderer: "svg", loop: false, autoplay: false, animationData: data });
+    playing.push(a);
+    run();
   }, () => box.remove());
   return box;
 }
+
+const SCENES = { location: "location", mic: "voice", notify: "notify" };
+const permState = (k, since) => S.perms[k] === "on" ? "yes" : (S.perms.answers[k] ?? 0) > since ? "no" : "ask";
+
+/**
+ * One permission on a page of its own. While asking, its scene loops; once the browser's question is
+ * answered it plays yes or no and holds, and the words say what happens now. A no is never a dead end:
+ * Next carries on, and the way around it is said.
+ */
+function permPage(k, words, allow, next, before = []) {
+  const since = S.perms.answers[k] ?? 0, scene = lottie(SCENES[k], short() ? 150 : 200, { loop: "ask" });
+  const said = h("div", { className: "stack", role: "status" }), yes = main(t.permAllow, allow), skip = link(t.notNow, next);
+  const on = main(t.obNext, next), again = link(t.tryAgain, allow);
+  let was = null;
+  return {
+    top: [...before, scene, said], bottom: [yes, skip, on, again],
+    update() {
+      const now = permState(k, since);
+      if (now !== was) {
+        if (was !== null || now !== "ask") scene.play(now === "ask" ? { loop: "ask" } : { once: now });
+        was = now;
+        said.replaceChildren(rising(words[now]), body(words[now + "Why"], "soft"));
+      }
+      hide(yes, now !== "ask"); hide(skip, now !== "ask"); hide(on, now === "ask"); hide(again, now !== "no");
+    },
+  };
+}
+
+const shownPhone = n => n.length === 10 ? `${n.slice(0, 5)} ${n.slice(5)}` : n.length === 12 && n.startsWith("91") ? `+91 ${n.slice(2, 7)} ${n.slice(7)}` : n.length > 10 ? "+" + n : n;
+const dialPhone = n => n.length > 10 ? "+" + n : n;
+const whatsappPhone = n => n.length === 10 ? "91" + n : n;
+const digits = s => s.replace(/\D/g, "").length;
 
 /** Changes only what differs, so nothing on the page restarts. */
 const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
@@ -311,9 +357,16 @@ const screens = {
     const said = h("div", { role: "status", className: "stack tight" }), merged = note(t.mergedNote, "warn");
     const steps = timeline(), heard = body(""), understood = h("div"), words = h("div", { className: "stack" }, rule(), note(t.youSaid), heard, understood);
     const again = main(t.newReport, core.newReport), leave = note(t.keepWatching), danger = h("div", { className: "stack" }, rule(), emergencyBar());
+    // Asked after sending, never before: nothing stands between seeing someone and reporting them.
+    const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: () => open.update() });
+    const phoneHelp = note(t.cbWho), share = quiet(t.cbShare, () => core.setCallback(phone.value), "call");
+    const shared = body(""), takeBack = link(t.cbTakeBack, () => core.setCallback(""));
+    const asking = h("div", { className: "stack" }, h("p", { className: "strong" }, t.cbAsk), field(t.yourPhone, phone, phoneHelp), share);
+    const given = h("div", { className: "stack" }, shared, note(t.cbWho), takeBack);
+    const callback = h("div", { className: "stack" }, rule(), asking, given);
     let key = null, minutes = null, amount = null, line = null;
     return {
-      top: [said, merged, steps, words], bottom: [again, leave, danger],
+      top: [said, merged, steps, callback, words], bottom: [again, leave, danger],
       update() {
         const r = S.report, over = core.finished(r);
         minutes = r.status === "CLAIMED" ? minutesLeft(r) : 0;
@@ -333,6 +386,11 @@ const screens = {
         const knew = JSON.stringify([r.people, r.peopleSaid, r.tags]);
         if (understood.dataset.knew !== knew) { understood.dataset.knew = knew; understood.replaceChildren(r.tags ? facts(r, false) : ""); }
         hide(again, !over); hide(leave, over); hide(danger, r.status === "RESOLVED");
+        hide(callback, over); hide(asking, !!r.callbackPhone); hide(given, !r.callbackPhone);
+        if (r.callbackPhone) text(shared, t.cbShared(shownPhone(r.callbackPhone)));
+        share.disabled = S.busy || digits(phone.value) < 10; takeBack.disabled = S.busy;
+        text(phoneHelp, S.notice === "badPhone" ? t.badPhone : t.cbWho);
+        phoneHelp.classList.toggle("warn", S.notice === "badPhone");
       },
     };
   },
@@ -360,7 +418,8 @@ const screens = {
     let count = joinDraft.count;
     // From an NGO's join link the code is already known, and that NGO will want to phone them.
     const linked = !!S.joinCode, org = S.joinOrg;
-    const ready = () => { submit.disabled = S.busy || !name.value.trim() || !code.value.trim() || (linked && !phone.value.trim()); };
+    // No code: Raat itself checks them, as an NGO would. Whoever approves them needs the number.
+    const ready = () => { submit.disabled = S.busy || !name.value.trim() || digits(phone.value) < 10; };
     const keep = () => { Object.assign(joinDraft, { name: name.value, code: code.value, phone: phone.value, count }); ready(); };
     const name = h("input", { maxLength: 40, autocomplete: "given-name", oninput: keep, value: joinDraft.name });
     const code = h("input", { maxLength: 40, autocomplete: "off", autocapitalize: "characters", spellcheck: false, className: "code", oninput: keep, value: S.joinCode || joinDraft.code });
@@ -392,11 +451,24 @@ const screens = {
     return { top: [lottie("waiting", 170), rising(t.pendingTitle(S.pending)), body(t.pendingBody, "soft"), note(t.pendingLeave)], bottom: [link(t.otherCode, core.otherCode)] };
   },
 
-  /** The first time Raat opens here: what it is, and which way in. Reporting is the bigger button; the language is in the top bar. */
+  /**
+   * The first time Raat opens here: what it is, where they are, then which way in. Reporting goes on to the
+   * microphone and then the report page; volunteering goes to the volunteer introduction. Emergency help is on
+   * every page, so someone with an emergency is never held up. The language is in the top bar.
+   */
   first() {
+    const to = n => () => { firstAt = n; draw(); };
+    const back = h("div", { className: "stepbar" }, h("button", { className: "round", type: "button", "aria-label": t.back,
+      onclick: to(firstAt === 3 ? 2 : firstAt - 1) }, icon("back", 24)));
+    if (firstAt === 1) return permPage("location", t.pLocation, core.allowLocation, to(2), [back]);
+    if (firstAt === 3) return permPage("mic", t.pMic, core.allowMic, () => core.welcome("report"), [back]);
+    if (firstAt === 2) return {
+      top: [back, lottie("welcome", short() ? 120 : 160, { loop: "loop" }), rising(t.choiceTitle), body(t.firstBody, "soft")],
+      bottom: [main(t.firstReport, to(3)), quiet(t.firstVolunteer, () => core.openTab("volunteer")), emergencyBar()],
+    };
     return {
       top: [lottie("welcome", short() ? 150 : 200, { intro: "intro", loop: "loop" }), rising(t.firstTitle), body(t.firstBody, "soft")],
-      bottom: [main(t.firstReport, () => core.welcome("report")), quiet(t.firstVolunteer, () => core.welcome("volunteer")), emergencyBar()],
+      bottom: [main(t.obStart, to(1)), emergencyBar()],
     };
   },
 
@@ -416,22 +488,13 @@ const screens = {
       return { top: [bar, lottie("coming", 160), part.el], bottom: [go], update() { part.update(); go.disabled = !S.travel || S.busy; } };
     }
     if (page === "permissions") {
-      // One button asks for each permission still to give, in turn, then moves on.
+      // Fixed when the step opens, so allowing one does not make its page vanish under them.
+      permsAsking ??= ["location", "notify"].filter(k => !["on", "none"].includes(S.perms[k]));
+      const k = permsAsking[permAt];
+      if (k) return permPage(k, k === "location" ? t.pLocationDuty : t.pNotify, k === "location" ? core.allowLocation : core.allowNotify,
+        () => { if (permAt < permsAsking.length - 1) { permAt++; draw(); } else next(); }, [bar]);
       const part = permsPart(false, true, false);
-      const want = () => ["location", "notify"].find(k => S.perms[k] === "ask" && !asked.has(k));
-      const go = main(t.permAllow, () => {
-        const k = want();
-        if (!k) return next();
-        asked.add(k);
-        k === "location" ? core.allowLocation() : core.allowNotify();
-        open.update();
-      });
-      const skip = link(t.notNow, next);
-      return { top: [bar, lottie("permissions", 160), part.el], bottom: [go, skip], update() {
-        part.update();
-        text(go.lastChild, want() ? t.permAllow : t.obNext);
-        hide(skip, !want());
-      } };
+      return { top: [bar, lottie("permissions", 160), part.el], bottom: [main(t.obNext, next)], update: part.update };
     }
     return { top: [bar, lottie("searching", 160), howPart(true)], bottom: [main(t.obFinish, next)] };
   },
@@ -647,6 +710,10 @@ const screens = {
     return {
       top: [rising(here ? t.howDidItGo : t.jobTitle), ends, h("div", {}, tag(j.urgency)),
         h("p", { className: "strong" }, S.lang === "hi" ? j.summaryHi : j.summaryEn),
+        // Only the volunteer on the job sees these, and only until it is over.
+        (j.callbackPhones ?? []).map(n => [note(t.cbLeft), h("div", { className: "pair" },
+          h("a", { className: "patch quiet", href: "tel:" + dialPhone(n) }, icon("call"), h("span", {}, shownPhone(n))),
+          h("a", { className: "patch quiet", href: "https://wa.me/" + whatsappPhone(n), target: "_blank", rel: "noopener" }, h("span", {}, t.whatsapp)))]),
         facts(j), note([j.place, j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
         j.maybeDuplicate && note(t.maybeDuplicate, "warn"),
         h("div", { className: "pair" }, go(t.navigate, directions(j), "route"), listen), rule(),
@@ -721,9 +788,9 @@ function timeline() {
 // -------------------------------------------------------- introduction ---
 
 const STEPS = ["details", "travel", "permissions", "how"];
-let setupAt = null, setupJoined = false, putOff = false, sheet = null;
-// Asked on this visit, so the permissions button moves on to the next one. What was typed on the details page.
-const asked = new Set(), joinDraft = { name: "", code: "", phone: "", count: 1 };
+let setupAt = null, setupJoined = false, putOff = false, sheet = null, firstAt = 0, permAt = 0, permsAsking = null;
+// What was typed on the details page.
+const joinDraft = { name: "", code: "", phone: "", count: 1 };
 
 /** The steps of the introduction. On joining it opens at the first step that still needs an answer. */
 function setupPages() {
@@ -738,8 +805,12 @@ function setupPages() {
 
 /** Back, and where in the introduction they are: one stitch per step. */
 function stepBar() {
-  const back = h("button", { className: "round", type: "button", "aria-label": t.back,
-    onclick: () => { if (setupAt === 0) return core.openTab("report"); setupAt--; draw(); } }, icon("back", 24));
+  const back = h("button", { className: "round", type: "button", "aria-label": t.back, onclick: () => {
+    // Back from the first step returns to the first-open choice, or to reporting for anyone past it.
+    if (setupAt === 0) { firstAt = 2; return core.openTab("report"); }
+    if (STEPS[setupAt] === "permissions" && permAt > 0) permAt--; else setupAt--;
+    draw();
+  } }, icon("back", 24));
   return h("div", { className: "stepbar" }, back, h("div", { className: "dots", role: "img", "aria-label": t.obStep(setupAt + 1, STEPS.length) },
     STEPS.map((_, i) => h("i", { className: i <= setupAt ? "on" : "" }))));
 }
@@ -817,7 +888,7 @@ function where() {
   if (S.draft?.kind === "recording") return "listen";
   if (S.draft?.kind === "sending") return "send";
   // The first time Raat opens here: report, or volunteer.
-  if (!S.welcomed && !core.joined() && !S.report && !S.draft && !S.coordinator) return "first";
+  if (!S.welcomed && !core.joined() && !S.report && !S.draft && !S.coordinator && S.tab !== "volunteer") return "first";
   // The introduction, until they have joined and been through what it still has to ask.
   if (S.tab === "volunteer" && (!core.joined() || S.setup)) return "setup";
   if (S.tab === "volunteer") return !S.member ? "pending" : S.duty.job ? (beds ? "beds" : "job") : "duty";
@@ -871,13 +942,14 @@ function draw() {
   t = words[S.lang];
   if (S.duty.job?.status !== "ARRIVED") beds = false;
   const here = where(), j = S.duty.job, o = S.duty.offer;
-  if (here !== "setup" && !S.setup) { setupAt = null; setupJoined = false; asked.clear(); }
+  if (here !== "setup" && !S.setup) { setupAt = null; setupJoined = false; permAt = 0; permsAsking = null; }
   if (here === "setup" && setupAt >= setupPages().length) {
-    setupAt = null; setupJoined = false; asked.clear();
+    setupAt = null; setupJoined = false; permAt = 0; permsAsking = null;
     return core.finishSetup();
   }
-  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, S.joinCode, S.joinOrg], here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
-    here === "job" && [j.id, j.status, j.shelter?.name, j.reports], here === "emergency" && S.report.id].join("|");
+  if (here === "setup" && STEPS[setupAt] !== "permissions") { permAt = 0; permsAsking = null; }
+  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, permAt, S.joinCode, S.joinOrg], here === "first" && firstAt, here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
+    here === "job" && [j.id, j.status, j.shelter?.name, j.reports, j.callbackPhones?.join()], here === "emergency" && S.report.id].join("|");
   const look = scene(here);
   stage.show(look);
   document.documentElement.style.setProperty("--clear", Math.max(64, stage.wide ? 64 : stage.height * (look.space ?? look.visible ?? 1) + 4) + "px");

@@ -23,6 +23,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.raat.ui.Actions
 import com.example.raat.ui.LocalCalm
+import com.example.raat.ui.Perm
 import com.example.raat.ui.Perms
 import com.example.raat.ui.RaatScreen
 import com.example.raat.ui.phoneIsCalm
@@ -39,13 +40,22 @@ class MainActivity : ComponentActivity(), Actions {
 
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         locate()
-        checkPerms()
+        answered(Perm.LOCATION)
     }
+    /** Asked by the ball of wool, it starts listening; asked on the introduction page, it only says yes or no. */
+    private var recordOnYes = false
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         micDenied = !it
-        if (it) repo.startRecording()
+        answered(Perm.MIC)
+        if (it && recordOnYes) repo.startRecording()
     }
-    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkPerms() }
+    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered(Perm.NOTIFY) }
+
+    /** The page asking for [p] plays its yes or no once Android's dialog has closed. */
+    private fun answered(p: Perm) {
+        checkPerms()
+        perms = perms.copy(answers = perms.answers + (p to (perms.answers[p] ?: 0) + 1))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +81,7 @@ class MainActivity : ComponentActivity(), Actions {
         repo.visible = true
         locate()
         checkPerms() // may have changed in settings while away
+        fromSettings?.let { fromSettings = null; answered(it) }
         repo.resume()
     }
 
@@ -97,27 +108,43 @@ class MainActivity : ComponentActivity(), Actions {
     }
 
     private fun checkPerms() {
-        perms = Perms(repo.locator.allowed(), NotificationManagerCompat.from(this).areNotificationsEnabled())
+        perms = perms.copy(
+            location = repo.locator.allowed(), notify = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+            mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+        )
     }
 
-    /** Asks with Android's dialog while it will still show; after that only settings can change it. */
-    private fun ask(permission: String, launch: () -> Unit, settings: Intent) {
+    /**
+     * Asks with Android's dialog while it will still show; after that only settings can change it.
+     * Coming back from settings counts as an answer, so the page shows what they chose there.
+     */
+    private fun ask(permission: String, launch: () -> Unit, settings: Intent, p: Perm) {
         val first = !asked.getBoolean(permission, false)
         if (first || shouldShowRequestPermissionRationale(permission)) {
             asked.edit().putBoolean(permission, true).apply()
             launch()
-        } else open(settings)
+        } else {
+            fromSettings = p
+            open(settings)
+        }
     }
+
+    private var fromSettings: Perm? = null
 
     private val appSettings get() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
 
-    override fun allowLocation() = ask(Manifest.permission.ACCESS_FINE_LOCATION, ::askForLocation, appSettings)
+    override fun allowLocation() = ask(Manifest.permission.ACCESS_FINE_LOCATION, ::askForLocation, appSettings, Perm.LOCATION)
 
-    override fun allowNotify() = when {
-        Build.VERSION.SDK_INT >= 33 -> ask(Manifest.permission.POST_NOTIFICATIONS, ::askToNotify,
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    override fun allowMic() {
+        recordOnYes = false
+        ask(Manifest.permission.RECORD_AUDIO, { askMic.launch(Manifest.permission.RECORD_AUDIO) }, appSettings, Perm.MIC)
+    }
+
+    override fun allowNotify() {
+        val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS, ::askToNotify, settings, Perm.NOTIFY)
         // Older Android grants it at install; if it is off, the person turned it off in settings.
-        else -> open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        else { fromSettings = Perm.NOTIFY; open(settings) }
     }
 
     override fun setTravel(mode: String) { repo.setTravel(mode) }
@@ -128,16 +155,13 @@ class MainActivity : ComponentActivity(), Actions {
     }
 
     override fun setLang(lang: Lang) = repo.setLang(lang)
-    override fun welcomed(volunteer: Boolean) {
-        repo.welcome()
-        // Reporting needs it now; volunteers are asked on a page that says why.
-        if (!volunteer && !repo.locator.allowed()) askForLocation()
-    }
+    // Location and the microphone were asked on pages of their own just before.
+    override fun welcomed(volunteer: Boolean) = repo.welcome()
     override fun dismissNotice() = repo.dismissNotice()
 
     override fun speak() {
         val ok = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (ok) repo.startRecording() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+        if (ok) repo.startRecording() else { recordOnYes = true; askMic.launch(Manifest.permission.RECORD_AUDIO) }
     }
 
     override fun finishSpeaking() {
@@ -165,6 +189,9 @@ class MainActivity : ComponentActivity(), Actions {
     /** Opens the dialler with the number filled in; the person presses call. */
     override fun call112() = open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))
     override fun dial(phone: String) = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+    /** WhatsApp opens on the chat; the person taps its call button. Falls back to the browser without the app. */
+    override fun whatsapp(phone: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${whatsappPhone(phone)}")))
+    override fun setCallback(phone: String) { repo.setCallback(phone) }
     override fun volunteerToo() { repo.sendVolunteerToo() }
     override fun newReport() = repo.clearReport()
 

@@ -81,10 +81,19 @@ def commit_plan(state, rep, plan, revs):
     emergency = bool(plan["emergency"])
     if plan.get("sameAs") and store.join_incident(plan["sameAs"], rep["id"], emergency):
         store.add_details(plan["sameAs"], plan.get("people"), plan.get("tags", []))
+        share_number(rep["id"], plan["sameAs"])
         return {**state, "outcome": "MERGED", "incidentId": plan["sameAs"]}
     status = "EMERGENCY" if emergency else "DISPATCHING"
     store.open_incident(make_incident(rep, plan, status), rep["id"], revs)
+    share_number(rep["id"], rep["id"])
     return {**state, "outcome": "EMERGENCY" if emergency else "NEW", "incidentId": rep["id"]}
+
+
+def share_number(rep_id, inc_id):
+    """A number the reporter gave before the report was linked. Read again: it may have come meanwhile."""
+    number = (store.get("REP", rep_id) or {}).get("callbackPhone")
+    if number:
+        store.share_callback(inc_id, rep_id, number)
 
 
 def already_triaged(state, rep):

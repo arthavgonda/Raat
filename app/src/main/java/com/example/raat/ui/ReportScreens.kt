@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -56,6 +57,7 @@ import com.example.raat.Recorder
 import com.example.raat.ReportView
 import com.example.raat.headline
 import com.example.raat.minutesLeft
+import com.example.raat.shownPhone
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Rani
@@ -81,6 +83,7 @@ interface ReportActions {
     fun call112() {}
     fun volunteerToo() {}
     fun newReport() {}
+    fun setCallback(phone: String) {}
 }
 
 /** Short screens, where the ball has to give up some room. */
@@ -218,7 +221,7 @@ fun FailedScreen(why: Fail, go: ReportActions) {
 fun isEmergency(r: ReportView) = r.emergency && (r.status == "EMERGENCY" || r.merged && !r.finished)
 
 @Composable
-fun TrackScreen(r: ReportView, go: ReportActions) {
+fun TrackScreen(r: ReportView, go: ReportActions, busy: Boolean = false, badPhone: Boolean = false) {
     val s = LocalStrings.current
     val type = MaterialTheme.typography
     val clock = LocalNow.current
@@ -240,6 +243,11 @@ fun TrackScreen(r: ReportView, go: ReportActions) {
         }
         if (r.merged) Text(s.mergedNote, color = Haldi, style = type.bodyMedium)
         YarnTimeline(r)
+        // Asked after sending, never before: nothing stands between seeing someone and reporting them.
+        if (!r.finished) {
+            StitchRule()
+            CallbackPart(r.callbackPhone, busy, badPhone, go::setCallback)
+        }
         if (r.heard.isNotBlank()) {
             StitchRule()
             Note(s.youSaid)
@@ -247,6 +255,23 @@ fun TrackScreen(r: ReportView, go: ReportActions) {
             r.said?.let { Facts(it, ask = false) }
         }
     }
+}
+
+/** The reporter may leave a number, for the one volunteer who goes, until it is over. */
+@Composable
+private fun ColumnScope.CallbackPart(saved: String, busy: Boolean, bad: Boolean, set: (String) -> Unit) {
+    val s = LocalStrings.current
+    val type = MaterialTheme.typography
+    if (saved.isNotEmpty()) {
+        Text(s.cbShared(shownPhone(saved)), style = type.bodyLarge)
+        Note(s.cbWho)
+        LinkButton(s.cbTakeBack, { set("") }, enabled = !busy)
+        return
+    }
+    var phone by rememberSaveable { mutableStateOf("") }
+    Text(s.cbAsk, style = type.titleMedium)
+    PhoneField(s.yourPhone, phone, if (bad) s.badPhone else s.cbWho, bad) { phone = it }
+    QuietButton(s.cbShare, { set(phone) }, Modifier.fillMaxWidth(), !busy && phone.count(Char::isDigit) >= 10, icon = Glyph.Call)
 }
 
 /** One big number and its unit, on one baseline. */

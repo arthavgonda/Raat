@@ -44,6 +44,11 @@ def keys(*ks, ease="inout"):
                 x1, y1, x2, y2 = EASE[e] if isinstance(e, str) else e
                 kf["o"], kf["i"] = {"x": x1, "y": y1}, {"x": x2, "y": y2}
         out.append(kf)
+    # Lottie on Android drops a last key whose key before it holds, so the jump never happens:
+    # a copy of the last key, one frame on, keeps it.
+    if len(out) > 1 and out[-2].get("h"):
+        out[-1]["o"], out[-1]["i"] = {"x": 0, "y": 0}, {"x": 1, "y": 1}
+        out.append({"t": out[-1]["t"] + 1, "s": out[-1]["s"]})
     return {"a": 1, "k": out}
 
 
@@ -165,7 +170,7 @@ def look(geom, fill=None, line=None, width=2, op=100, lop=100, fk=0.0, lk=0.0, c
     if cut:
         items.append(cut)
     if line:
-        st = {"ty": "st", "c": prop(rgb(line, lk)), "o": prop(lop), "w": prop(width), "lc": cap, "lj": 2, "ml": 4}
+        st = {"ty": "st", "c": prop(line if isinstance(line, dict) else rgb(line, lk)), "o": prop(lop), "w": prop(width), "lc": cap, "lj": 2, "ml": 4}
         if dash:
             st["d"] = [{"n": "d", "nm": "dash", "v": prop(dash[0])}, {"n": "g", "nm": "gap", "v": prop(dash[1])},
                        {"n": "o", "nm": "offset", "v": prop(dash[2] if len(dash) > 2 else 0)}]

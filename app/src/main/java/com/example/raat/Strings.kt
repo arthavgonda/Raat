@@ -53,7 +53,15 @@ class Strings(
     val howTitle: String, val howSteps: List<String>, val obFinish: String,
     val upTitle: String, val upBody: String, val upLater: String, val back: String, val notNow: String,
     val firstTitle: String, val firstBody: String, val firstReport: String, val firstVolunteer: String,
+    val choiceTitle: String, val tryAgain: String,
+    /** The permission pages: asking, then allowed or refused. */
+    val pLocation: PermText, val pLocationDuty: PermText, val pMic: PermText, val pNotify: PermText,
+    /** The reporter's number, for the volunteer who goes. */
+    val cbAsk: String, val cbShare: String, val cbShared: (String) -> String, val cbTakeBack: String, val cbWho: String,
+    val cbLeft: String, val whatsapp: String,
 )
+
+data class PermText(val ask: String, val askWhy: String, val yes: String, val yesWhy: String, val no: String, val noWhy: String)
 
 private fun far(m: Int, metres: String, km: String) =
     if (m < 950) "${(m + 25) / 50 * 50} $metres" else "%.1f $km".format(Locale.ENGLISH, m / 1000.0)
@@ -120,9 +128,9 @@ val English = Strings(
         "No food or drink unless they are fully awake."),
     emVolunteer = "Send a volunteer as well",
     joinTitle = "Volunteer tonight", joinBody = "Carry a blanket. We ask you only when someone nearby needs one.",
-    yourName = "Your first name", inviteCode = "Invite code", inviteHelp = "From the NGO you volunteer with",
-    yourPhone = "Your phone number", phoneHelp = "Only your NGO sees it, to check it's you",
-    badPhone = "Your NGO needs your phone number to check it's you.", alreadyVolunteer = "You already volunteer with another group.",
+    yourName = "Your first name", inviteCode = "NGO code, if you have one", inviteHelp = "No NGO? Leave it empty. Raat checks new volunteers first.",
+    yourPhone = "Your phone number", phoneHelp = "Only the people who approve you see it",
+    badPhone = "Check the number. It needs at least 10 digits.", alreadyVolunteer = "You already volunteer with another group.",
     removed = "Your NGO has removed you as a volunteer.", pendingTitle = { "Waiting for $it" },
     pendingBody = "They'll check it's you, usually with a call. This screen changes as soon as they say yes.",
     pendingLeave = "You can close the app and come back later.", otherCode = "Use a different code",
@@ -175,6 +183,31 @@ val English = Strings(
         "Saying no is fine. We ask the next person.",
         "If someone isn't waking up or isn't breathing, call 112 first."),
     obFinish = "I'm ready",
+    choiceTitle = "What would you like to do?", tryAgain = "Try again",
+    pLocation = PermText(
+        "Where are you?", "Raat sends help to the spot where you are. It's used only when you report, or while you're on duty.",
+        "Location is on", "Help will come to where you are.",
+        "No location", "That's fine. When you report, type where the person is instead.",
+    ),
+    pLocationDuty = PermText(
+        "Where are you on duty?", "Used only while you're on duty, to find who is closest to the person.",
+        "Location is on", "Raat can ask you when someone near you needs help.",
+        "No location", "Raat can't ask you without it. You can turn it on in settings before you go on duty.",
+    ),
+    pMic = PermText(
+        "Speak instead of typing", "Tap the ball of wool and say what you see, in Hindi or English.",
+        "The microphone is on", "Tap the ball of wool and speak. Raat listens only after you tap.",
+        "You can type instead", "Write what you see. You can turn the microphone on later in settings.",
+    ),
+    pNotify = PermText(
+        "Let requests ring", "So your phone rings when someone nearby needs a blanket, even with the app closed.",
+        "Requests will ring", "You'll hear it when someone nearby needs you.",
+        "Requests won't ring", "Keep Raat open while you're on duty, or turn notifications on in settings.",
+    ),
+    cbAsk = "Can the volunteer call you if they can't find the person?", cbShare = "Share my number",
+    cbShared = { "The volunteer who goes can call you on $it." }, cbTakeBack = "Take my number back",
+    cbWho = "Only that volunteer sees it, and only until it's over.",
+    cbLeft = "The person who reported left a number", whatsapp = "WhatsApp",
     firstTitle = "Help someone out in the cold",
     firstBody = "Tell Raat where they are. A volunteer nearby brings a blanket, or takes them to a shelter.",
     firstReport = "Someone needs help now", firstVolunteer = "Volunteer with Raat",
@@ -244,9 +277,9 @@ val Hindi = Strings(
         "पूरी तरह होश में न हों तो कुछ खिलाएँ-पिलाएँ नहीं।"),
     emVolunteer = "स्वयंसेवक को भी भेजें",
     joinTitle = "आज रात मदद करें", joinBody = "एक कंबल साथ रखें। पास में किसी को ज़रूरत होगी, तभी पूछेंगे।",
-    yourName = "आपका नाम", inviteCode = "निमंत्रण कोड", inviteHelp = "जिस संस्था से जुड़े हैं, उनसे मिलेगा",
-    yourPhone = "आपका फ़ोन नंबर", phoneHelp = "सिर्फ़ आपकी संस्था देखेगी, पहचान जाँचने के लिए",
-    badPhone = "पहचान जाँचने के लिए आपकी संस्था को आपका फ़ोन नंबर चाहिए।", alreadyVolunteer = "आप पहले से किसी और संस्था के साथ जुड़े हैं।",
+    yourName = "आपका नाम", inviteCode = "संस्था का कोड, अगर है", inviteHelp = "कोई संस्था नहीं? खाली छोड़ दें। रात नए स्वयंसेवकों की पहले जाँच करता है।",
+    yourPhone = "आपका फ़ोन नंबर", phoneHelp = "सिर्फ़ आपको मंज़ूरी देने वाले देखेंगे",
+    badPhone = "नंबर जाँच लें। कम से कम 10 अंक होने चाहिए।", alreadyVolunteer = "आप पहले से किसी और संस्था के साथ जुड़े हैं।",
     removed = "आपकी संस्था ने आपको स्वयंसेवकों से हटा दिया है।", pendingTitle = { "$it की मंज़ूरी का इंतज़ार" },
     pendingBody = "वे आपकी पहचान जाँचेंगे, अक्सर फ़ोन करके। हाँ कहते ही यह स्क्रीन बदल जाएगी।",
     pendingLeave = "आप ऐप बंद करके बाद में आ सकते हैं।", otherCode = "दूसरा कोड डालें",
@@ -299,6 +332,31 @@ val Hindi = Strings(
         "मना करना ठीक है। हम अगले व्यक्ति से पूछ लेते हैं।",
         "अगर कोई जाग नहीं रहा या साँस नहीं ले रहा, तो पहले 112 पर कॉल करें।"),
     obFinish = "मैं तैयार हूँ",
+    choiceTitle = "आप क्या करना चाहते हैं?", tryAgain = "फिर से कोशिश करें",
+    pLocation = PermText(
+        "आप कहाँ हैं?", "रात मदद वहीं भेजता है जहाँ आप हैं। इसका इस्तेमाल सिर्फ़ सूचना देते समय या ड्यूटी के दौरान होता है।",
+        "लोकेशन चालू है", "मदद वहीं पहुँचेगी जहाँ आप हैं।",
+        "लोकेशन नहीं मिली", "कोई बात नहीं। सूचना देते समय लिख दें कि व्यक्ति कहाँ है।",
+    ),
+    pLocationDuty = PermText(
+        "ड्यूटी पर आप कहाँ हैं?", "सिर्फ़ ड्यूटी के दौरान, यह देखने के लिए कि सबसे पास कौन है।",
+        "लोकेशन चालू है", "पास में किसी को मदद चाहिए होगी तो रात आपसे पूछ सकेगा।",
+        "लोकेशन नहीं मिली", "इसके बिना रात आपसे नहीं पूछ सकता। ड्यूटी शुरू करने से पहले सेटिंग में चालू कर लें।",
+    ),
+    pMic = PermText(
+        "लिखने के बजाय बोलें", "ऊन के गोले को छुएँ और जो दिख रहा है बताएँ, हिंदी या अंग्रेज़ी में।",
+        "माइक चालू है", "ऊन के गोले को छुएँ और बोलें। रात तभी सुनता है जब आप छूते हैं।",
+        "आप लिख भी सकते हैं", "जो दिख रहा है लिख दें। माइक बाद में सेटिंग में चालू कर सकते हैं।",
+    ),
+    pNotify = PermText(
+        "अनुरोध पर फ़ोन बजे", "ताकि पास में किसी को कंबल चाहिए हो तो फ़ोन बजे, ऐप बंद होने पर भी।",
+        "अनुरोध पर फ़ोन बजेगा", "पास में किसी को आपकी ज़रूरत होगी तो आपको पता चलेगा।",
+        "अनुरोध पर फ़ोन नहीं बजेगा", "ड्यूटी के दौरान रात खुला रखें, या सेटिंग में सूचनाएँ चालू करें।",
+    ),
+    cbAsk = "अगर स्वयंसेवक उस व्यक्ति को न ढूँढ पाए, तो क्या वे आपको फ़ोन कर सकते हैं?", cbShare = "मेरा नंबर दें",
+    cbShared = { "जो स्वयंसेवक जाएगा, वह आपको $it पर फ़ोन कर सकता है।" }, cbTakeBack = "मेरा नंबर हटाएँ",
+    cbWho = "सिर्फ़ वही स्वयंसेवक देखेगा, और सिर्फ़ काम पूरा होने तक।",
+    cbLeft = "सूचना देने वाले ने नंबर दिया है", whatsapp = "WhatsApp",
     firstTitle = "ठंड में बाहर किसी की मदद करें",
     firstBody = "बताइए वे कहाँ हैं। पास का कोई स्वयंसेवक कंबल लाएगा, या उन्हें आश्रय तक ले जाएगा।",
     firstReport = "किसी को अभी मदद चाहिए", firstVolunteer = "रात के स्वयंसेवक बनें",

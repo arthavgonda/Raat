@@ -1,6 +1,7 @@
 """Adds an NGO and prints its coordinator's one-time link. Run with the AWS sign-in.
 
   python ngo.py add "Goonj Dehradun"      a new NGO
+  python ngo.py independent               the group for people who volunteer without an NGO; you approve them
   python ngo.py link <id>                 a fresh coordinator link (the old one stops working)
   python ngo.py list
 """
@@ -30,7 +31,7 @@ def table():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["add", "link", "list"])
+    p.add_argument("what", choices=["add", "independent", "link", "list"])
     p.add_argument("arg", nargs="?")
     a = p.parse_args()
     os.environ.setdefault("AWS_DEFAULT_REGION", os.environ.get("AWS_REGION", "us-east-1"))
@@ -39,6 +40,11 @@ def main():
     from raat import orgs, store
     if a.what == "add":
         org, token = orgs.create(a.arg or sys.exit("give the NGO's name"))
+    elif a.what == "independent":
+        if orgs.independent():
+            sys.exit(f"already set up: {orgs.independent()['id']}. For a new coordinator link: python ngo.py link <id>")
+        org, token = orgs.create(a.arg or "Raat")
+        orgs.make_independent(org["id"])
     elif a.what == "link":
         org = orgs.get(a.arg or "") or sys.exit("no NGO with that id; see: python ngo.py list")
         token = orgs.coordinator_link(org["id"])

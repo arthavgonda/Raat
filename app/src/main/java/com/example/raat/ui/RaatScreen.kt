@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,6 +67,7 @@ import kotlin.math.exp
 interface Actions : ReportActions, VolunteerActions {
     fun setLang(lang: Lang) {}
     fun welcomed(volunteer: Boolean) {}
+    fun allowMic() {}
     fun dismissNotice() {}
     override fun call112() {}
 }
@@ -77,8 +79,9 @@ private fun at(s: State, volunteering: Boolean) = when {
     s.duty.offer != null -> At.OFFER
     s.draft is Draft.Recording -> At.LISTEN
     s.draft is Draft.Sending -> At.SEND
-    // The first time the app opens: report, or volunteer.
-    !s.welcomed && !s.joined && s.report == null && s.draft == Draft.None -> At.FIRST
+    // The first time the app opens, until they report or join. Volunteering from it goes to the
+    // introduction, whose back arrow returns to the choice.
+    !s.welcomed && !s.joined && s.report == null && s.draft == Draft.None && !volunteering -> At.FIRST
     // The introduction, until they have joined and been through what it still has to ask.
     volunteering && (!s.joined || s.setup) -> At.SETUP
     volunteering && !s.isVolunteer -> At.PENDING
@@ -134,10 +137,13 @@ private fun progress(r: ReportView, now: Long): Float {
 fun RaatScreen(
     state: State, place: Place?, locationOn: Boolean, micDenied: Boolean, playing: Boolean,
     volunteering: Boolean, setVolunteering: (Boolean) -> Unit, go: Actions, perms: Perms = Perms(),
+    /** Which first-open page to start on; only pictures of the screens start past the first. */
+    startPage: Int = FIRST_WELCOME,
 ) = CompositionLocalProvider(LocalStrings provides stringsFor(state.lang), LocalLang provides state.lang) {
     val here = at(state, volunteering)
     // Put off with "Later": asked again next time the app opens, if something needed is still missing.
     var later by rememberSaveable { mutableStateOf(false) }
+    var firstPage by rememberSaveable(startPage) { mutableIntStateOf(startPage) }
     val popUp = !later && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
     var typing by rememberSaveable { mutableStateOf(false) }
     val ground by animateColorAsState(if (here == At.EMERGENCY) Siren else Pine, tween(350), label = "ground")
@@ -161,14 +167,14 @@ fun RaatScreen(
                         At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go) }
                         At.LISTEN -> (s.draft as? Draft.Recording)?.let { ListeningScreen(it, go) }
                         At.SEND -> SendingScreen()
-                        At.FIRST -> FirstScreen({ setVolunteering(false); go.welcomed(false) }, { setVolunteering(true); go.welcomed(true) }, go::call112)
+                        At.FIRST -> FirstRun(firstPage, { firstPage = it }, perms, go) { firstPage = FIRST_CHOICE; setVolunteering(true) }
                         At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go) { setVolunteering(false) }
                         At.PENDING -> PendingScreen(s.pending, go)
                         At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go) }
                         At.DUTY -> DutyScreen(s.duty, s.busy, go, s.memberOrg)
                         At.FAILED -> (s.draft as? Draft.Failed)?.let { FailedScreen(it.why, go) }
                         At.EMERGENCY -> s.report?.let { EmergencyScreen(it, s.busy, go) }
-                        At.TRACK -> s.report?.let { TrackScreen(it, go) }
+                        At.TRACK -> s.report?.let { TrackScreen(it, go, s.busy, s.notice == Notice.BAD_PHONE) }
                         At.ASK -> AskScreen(place, locationOn, micDenied, typing, { typing = it }, go)
                     }
                 }

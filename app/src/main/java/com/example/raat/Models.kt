@@ -24,6 +24,8 @@ data class ReportView(
     val pollAfter: Int = 4,
     /** What the words were understood to say; null until the report has been read. */
     val said: Said? = null,
+    /** The reporter's own number, if they left it for the volunteer who goes. */
+    val callbackPhone: String = "",
 ) {
     val finished get() = status == "RESOLVED" || status == "UNFILLED"
     /** An NGO may ask volunteers again about someone nobody went to, so look again for a few hours. */
@@ -76,6 +78,8 @@ data class Job(
     val shelter: Shelter?,
     val audioUrl: String?,
     val said: Said = Said(people),
+    /** Numbers the people who reported it left, so the volunteer can call if they can't find the person. */
+    val callbackPhones: List<String> = emptyList(),
 )
 
 data class Duty(
@@ -118,6 +122,7 @@ fun parseReport(o: JSONObject) = ReportView(
     timeline = o.optJSONArray("timeline").map { Step(it.optLong("t"), it.str("code"), it.str("name"), it.optInt("n", 1)) },
     pollAfter = o.optInt("pollAfter", 4),
     said = if (o.has("tags")) o.said() else null,
+    callbackPhone = o.str("callbackPhone"),
 )
 
 fun parseJob(o: JSONObject) = Job(
@@ -140,7 +145,22 @@ fun parseJob(o: JSONObject) = Job(
     },
     audioUrl = o.str("audioUrl").ifEmpty { null },
     said = o.said(),
+    callbackPhones = o.optJSONArray("callbackPhones")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
 )
+
+/** A number as the server keeps it, the way people write it: 98111 22333, or +91 98111 22333. */
+fun shownPhone(n: String) = when {
+    n.length == 10 -> "${n.take(5)} ${n.drop(5)}"
+    n.length == 12 && n.startsWith("91") -> "+91 ${n.substring(2, 7)} ${n.drop(7)}"
+    n.length > 10 -> "+$n"
+    else -> n
+}
+
+/** For the dialler: a long number already has its country code. */
+fun dialPhone(n: String) = if (n.length > 10) "+$n" else n
+
+/** For WhatsApp, which needs the country code: ten digits are an Indian number. */
+fun whatsappPhone(n: String) = if (n.length == 10) "91$n" else n
 
 fun parseDuty(o: JSONObject, now: Long) = Duty(
     onDuty = o.optBoolean("onDuty"),
