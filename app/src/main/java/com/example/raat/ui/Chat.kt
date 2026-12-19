@@ -40,6 +40,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.raat.ui.theme.Pine
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -128,7 +130,7 @@ fun ChatScreen(chat: Chat, job: Boolean, key: String, busy: Boolean, go: ChatAct
         Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
             if (!chat.open) Text(s.chatClosed, color = Haldi, style = type.bodyMedium)
             else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
-                Round(Glyph.Camera, s.chatPhoto, Fir, Wool, !busy) { go.pickPhoto(job) }
+                Round(Glyph.Camera, s.chatPhoto, Wool, Pine, !busy) { go.pickPhoto(job) }
                 OutlinedTextField(
                     draft, { draft = it.take(500) }, Modifier.weight(1f).heightIn(min = 54.dp),
                     placeholder = { Text(s.chatHint, color = Lichen, style = type.bodyLarge) }, maxLines = 4, textStyle = type.bodyLarge,
@@ -140,7 +142,7 @@ fun ChatScreen(chat: Chat, job: Boolean, key: String, busy: Boolean, go: ChatAct
                     ),
                 )
                 val ready = !busy && draft.isNotBlank()
-                Round(Glyph.Send, s.chatSend, if (ready) Rani else Fir, if (ready) Kohl else Lichen, ready) {
+                Round(Glyph.Send, s.chatSend, if (ready) Rani else Wool, if (ready) Kohl else Pine, ready) {
                     go.sendChat(job, draft.trim())
                     draft = ""
                 }
@@ -153,7 +155,7 @@ fun ChatScreen(chat: Chat, job: Boolean, key: String, busy: Boolean, go: ChatAct
 private fun Round(icon: ImageVector, label: String, color: androidx.compose.ui.graphics.Color, onColor: androidx.compose.ui.graphics.Color, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.squash(source).size(54.dp).embroidered(color, 27.dp, edge(color))
+        Modifier.squash(source).size(54.dp).alpha(if (enabled) 1f else .5f).sweaterButton(color)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), onColor) }

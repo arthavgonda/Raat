@@ -115,9 +115,11 @@ turns red. It is real cloth, drawn in code (`app/.../ui/Cloth.kt`, `web/js/cloth
 
 Everything else is knitted too, like a sweater: every surface is plain stockinette, the lines between things are
 Fair Isle bands, and the bottom of the screen is finished with a ribbed hem (`app/.../ui/Sweater.kt`, `--knit` and
-`--band` in `web/app.css`). Buttons are patches embroidered onto it: satin threads on a slant, a padded middle, a
-thick border of short stitches as on a sewn-on badge, and a running stitch inside (`embroidered()` in
-`app/.../ui/Motion.kt`, `.patch` in `web/app.css`).
+`--band` in `web/app.css`). Buttons are knitted pieces sewn onto it, each in its own yarn with a ribbed rim like a
+cuff (`embroidered()` in `app/.../ui/Motion.kt`, `.patch` in `web/app.css`). Round controls (profile, back, camera,
+send) are real sweater buttons with a raised rim, and on the blanket counter the - and + are the thread pulled through
+two or four buttonholes (`sweaterButton()`). Cards, such as what Raat understood and the NGO dashboard's, are patch
+pockets: a ribbed opening along the top, sewn on down the sides and along the bottom (`pocket()`, `.card`).
 
 There is no Report/Volunteer switch on the screen, since most people only ever do one of them. A volunteer opens on
 their own side; the round profile button at the top is the way to report someone, to volunteer, or to an NGO's

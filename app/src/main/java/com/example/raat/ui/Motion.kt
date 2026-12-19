@@ -43,6 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.draw.drawWithCache
@@ -135,54 +137,44 @@ fun Modifier.squash(source: MutableInteractionSource): Modifier {
 }
 
 /**
- * A patch embroidered onto the blanket: satin threads slanting across it, a middle padded up a little,
- * a thick border of short stitches all the way round as on a sewn-on badge, and a running stitch
- * inside that when [stitch] is given. Drawn once per size; pressing only scales it.
+ * A knitted piece sewn onto the sweater: the same stitches in its own colour, a middle padded up a little,
+ * a ribbed rim all the way round as on a cuff, and a running stitch inside that when [stitch] is given.
+ * [edge] is the colour of the ribs' ridges. Drawn once per size; pressing only scales it.
  */
 fun Modifier.embroidered(fill: Color, radius: Dp, edge: Color, stitch: Color? = null) = drawWithCache {
     val w = size.width
     val h = size.height
     val r = minOf(radius.toPx(), h / 2, w / 2)
-    val band = 2.8f.dp.toPx()
+    val band = 3.2f.dp.toPx()
     val whole = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r))) }
-    // The border: short threads across a line just inside the edge, each leaning a little, like overlocking.
-    val line = Path().apply { addRoundRect(RoundRect(band + 1, band + 1, w - band - 1, h - band - 1, CornerRadius((r - band - 1).coerceAtLeast(0f)))) }
+    // The rim: ribs standing across a band just inside the edge, ridges in [edge] over darker hollows.
+    val line = Path().apply { addRoundRect(RoundRect(band, band, w - band, h - band, CornerRadius((r - band).coerceAtLeast(0f)))) }
     val measure = PathMeasure().apply { setPath(line, false) }
-    val border = Path()
-    val step = 2.2f.dp.toPx()
+    val ribs = Path()
+    val step = 3.6f.dp.toPx()
     var d = 0f
     while (d < measure.length) {
         val p = measure.getPosition(d)
         val t = measure.getTangent(d)
-        val ax = -t.y + t.x * .38f
-        val ay = t.x + t.y * .38f
-        border.moveTo(p.x - ax * band, p.y - ay * band)
-        border.lineTo(p.x + ax * band, p.y + ay * band)
+        ribs.moveTo(p.x + t.y * band, p.y - t.x * band)
+        ribs.lineTo(p.x - t.y * band, p.y + t.x * band)
         d += step
     }
-    // The fill: satin stitches, long threads laid side by side on a slant.
-    val threads = Path()
-    val gap = 3.2f.dp.toPx()
-    var x = -h
-    while (x < w) {
-        threads.moveTo(x, h)
-        threads.lineTo(x + h * .62f, 0f)
-        x += gap
-    }
-    val thread = 1.1f.dp.toPx()
-    val borderThread = 1.25f.dp.toPx()
-    val shade = Brush.verticalGradient(0f to Color.White.copy(alpha = .11f), .42f to Color.Transparent, 1f to Color.Black.copy(alpha = .2f))
+    val hollow = lerp(edge, Color.Black, .38f)
+    val knit = knitBrush(this, light = fill.luminance() > .3f)
+    val shade = Brush.verticalGradient(0f to Color.White.copy(alpha = .12f), .42f to Color.Transparent, 1f to Color.Black.copy(alpha = .2f))
     val lift = Path().apply { addRoundRect(RoundRect(0f, 1.6f.dp.toPx(), w, h + 1.6f.dp.toPx(), CornerRadius(r))) }
     val i = band * 2 + 3.dp.toPx()
     val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.5f.dp.toPx()))
     onDrawBehind {
-        drawPath(lift, Color.Black.copy(alpha = .28f))  // stands a thread's width proud of the cloth
+        drawPath(lift, Color.Black.copy(alpha = .3f))  // stands a thread's width proud of the cloth
         drawPath(whole, fill)
         clipPath(whole) {
-            drawPath(threads, Color.White.copy(alpha = .1f), style = Stroke(thread))
+            drawRect(knit)
             drawRect(shade)
+            drawPath(line, hollow, style = Stroke(band * 2))
+            drawPath(ribs, edge, style = Stroke(2f.dp.toPx()))
         }
-        drawPath(border, edge, style = Stroke(borderThread, cap = StrokeCap.Round))
         if (stitch != null && h > i * 2.6f) drawRoundRect(
             stitch, Offset(i, i), Size(w - 2 * i, h - 2 * i), CornerRadius((r - i).coerceAtLeast(2f)),
             Stroke(1.5f.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash),

@@ -148,7 +148,7 @@ fun Understood(r: ReportView) {
     var typed by remember(r.id) { mutableIntStateOf(if (heardLive) 0 else 1) }
     val shape = RoundedCornerShape(18.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Fir).knitted().stitched(Seam, 18.dp).padding(horizontal = 18.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth().pocket().padding(start = 18.dp, end = 18.dp, top = 30.dp, bottom = 18.dp),
         Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

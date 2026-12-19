@@ -35,6 +35,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -87,16 +95,20 @@ private fun tile(w: Int, h: Int, density: Density, draw: DrawScope.() -> Unit): 
     return bitmap
 }
 
-private val knits = HashMap<Float, ShaderBrush>()
+private val knits = HashMap<Pair<Float, Boolean>, ShaderBrush>()
 private val bands = HashMap<Float, ShaderBrush>()
 
-/** Plain stockinette, laid over whatever colour is under it. Stitches 12 by 10 dp, as on the web. */
-private fun knitBrush(d: Density) = knits.getOrPut(d.density) {
+/**
+ * Plain stockinette, laid over whatever colour is under it. Stitches 12 by 10 dp, as on the web; [light]
+ * yarn (pink, cream) gets gentler shadows, as `--knit-light-img` does.
+ */
+internal fun knitBrush(d: Density, light: Boolean = false) = knits.getOrPut(d.density to light) {
     val w = (12 * d.density).roundToInt()
     val h = (10 * d.density).roundToInt()
+    val (base, shine, line) = if (light) Triple(.03f, .12f, .17f) else Triple(.16f, .07f, .34f)
     ShaderBrush(ImageShader(tile(w, h, d) {
-        drawRect(Color.Black.copy(alpha = .16f))
-        for (dy in listOf(-h, 0, h)) stitch(0f, dy.toFloat(), w.toFloat(), h.toFloat(), Color.White.copy(alpha = .07f), Color.Black.copy(alpha = .34f), .7f * d.density, .22f)
+        drawRect(Color.Black.copy(alpha = base))
+        for (dy in listOf(-h, 0, h)) stitch(0f, dy.toFloat(), w.toFloat(), h.toFloat(), Color.White.copy(alpha = shine), Color.Black.copy(alpha = line), .7f * d.density, .22f)
     }, TileMode.Repeated, TileMode.Repeated))
 }
 
@@ -128,6 +140,46 @@ fun FairIsle(modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().pad
     drawRoundRect(bandBrush(this), cornerRadius = r)
 }
 
+/**
+ * A patch pocket: knitted, a ribbed opening along the top with a shadow just inside it, and sewn on down
+ * the sides and along the bottom in a lighter yarn. Leave 30 dp at the top for the opening.
+ */
+fun Modifier.pocket(fill: Color = Fir, thread: Color = Wool.copy(alpha = .55f)) = drawWithCache {
+    val w = size.width
+    val h = size.height
+    val welt = 16.dp.toPx()
+    val shape = Path().apply {
+        addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(8.dp.toPx()), CornerRadius(8.dp.toPx()), CornerRadius(22.dp.toPx()), CornerRadius(22.dp.toPx())))
+    }
+    val lift = Path().apply { addPath(shape, Offset(0f, 2.dp.toPx())) }
+    val knit = knitBrush(this)
+    val ridge = lerp(fill, Wool, .26f)
+    val hollow = lerp(fill, Color.Black, .22f)
+    val inside = Brush.verticalGradient(0f to Color.Black.copy(alpha = .42f), 1f to Color.Transparent, startY = welt, endY = welt + 7.dp.toPx())
+    val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+    val sewn = Path().apply {
+        val i = 6.dp.toPx()
+        moveTo(i, welt + 8.dp.toPx()); lineTo(i, h - 22.dp.toPx())
+        moveTo(w - i, welt + 8.dp.toPx()); lineTo(w - i, h - 22.dp.toPx())
+        moveTo(22.dp.toPx(), h - i); lineTo(w - 22.dp.toPx(), h - i)
+    }
+    onDrawBehind {
+        drawPath(lift, Color.Black.copy(alpha = .3f))
+        drawPath(shape, fill)
+        clipPath(shape) {
+            drawRect(knit)
+            drawRect(hollow, size = Size(w, welt))
+            var x = 0f
+            while (x < w) {
+                drawRect(ridge, Offset(x, 0f), Size(2.2f.dp.toPx(), welt))
+                x += 4.dp.toPx()
+            }
+            drawRect(inside, Offset(0f, welt), Size(w, 7.dp.toPx()))
+        }
+        drawPath(sewn, thread, style = Stroke(1.8f.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash))
+    }
+}
+
 /** The ribbed hem a sweater is finished with, along the bottom of the screen. */
 fun Modifier.ribbed(ground: Color) = drawBehind {
     drawRect(ground)
@@ -141,13 +193,35 @@ fun Modifier.ribbed(ground: Color) = drawBehind {
     drawRect(Color.Black.copy(alpha = .35f), size = Size(size.width, 1.5f.dp.toPx()))
 }
 
+/**
+ * A sweater's button: a raised rim round a dished middle, sitting a little proud of the knit. [holes] 2 or
+ * 4: buttonholes with [thread] pulled through them, which makes the - or the + of a stepper.
+ */
+fun Modifier.sweaterButton(color: Color, holes: Int = 0, thread: Color = Rani) = drawBehind {
+    val r = size.minDimension / 2
+    drawCircle(Color.Black.copy(alpha = .42f), r, center + Offset(0f, 2.5f.dp.toPx()))
+    drawCircle(
+        Brush.radialGradient(
+            0f to lerp(color, Color.Black, .05f), .48f to lerp(color, Color.Black, .05f), .55f to lerp(color, Color.Black, .24f),
+            .63f to lerp(color, Color.White, .3f), .74f to color, 1f to lerp(color, Color.Black, .3f),
+            center = center + Offset(0f, -r * .08f), radius = r,
+        ),
+        r,
+    )
+    if (holes == 0) return@drawBehind
+    val gap = 9.dp.toPx()
+    val at = if (holes == 2) listOf(Offset(-gap, 0f), Offset(gap, 0f)) else listOf(Offset(-gap, 0f), Offset(gap, 0f), Offset(0f, -gap), Offset(0f, gap))
+    for (k in at.indices step 2) drawLine(thread, center + at[k], center + at[k + 1], 2.6f.dp.toPx(), StrokeCap.Round)
+    for (o in at) drawCircle(Kohl.copy(alpha = .72f), 2.1f.dp.toPx(), center + o)
+}
+
 /** Round, on the top bar: the volunteer's initial, or a person for someone who only reports. */
 @Composable
 fun ProfileButton(initial: String?, open: () -> Unit) {
     val s = LocalStrings.current
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.squash(source).size(48.dp).embroidered(Wool, 24.dp, edge(Wool))
+        Modifier.squash(source).size(48.dp).sweaterButton(Wool)
             .clickable(source, null, role = Role.Button, onClick = open).semantics { contentDescription = s.profile },
         Alignment.Center,
     ) {

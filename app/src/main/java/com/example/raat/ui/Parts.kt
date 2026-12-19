@@ -143,8 +143,8 @@ fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = Lichen, style = MaterialTheme.typography.bodyMedium)
 
-/** The thread a patch's border is sewn in: darker than a light patch, lighter than a dark one. */
-internal fun edge(fill: Color) = if (fill.luminance() > .3f) lerp(fill, Kohl, .38f) else lerp(fill, Wool, .2f)
+/** The ridges of a knitted piece's ribbed rim: a little lighter than the piece. */
+internal fun edge(fill: Color) = if (fill.luminance() > .3f) lerp(fill, Color.White, .22f) else lerp(fill, Wool, .16f)
 
 /** A band of Fair Isle knitting between two things, in place of putting each in a box. */
 @Composable

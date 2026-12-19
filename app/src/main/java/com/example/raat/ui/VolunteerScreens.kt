@@ -33,6 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.raat.ui.theme.Pine
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalUriHandler
 import com.example.raat.BuildConfig
 import androidx.compose.ui.draw.clip
@@ -180,11 +182,13 @@ private fun Stepper(n: Int, range: IntRange, onChange: (Int) -> Unit) =
 @Composable
 internal fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
+    // A sweater's button. On a stepper the - and + are the thread, through two or four buttonholes.
+    val holes = when (icon) { Glyph.Plus -> 4; Glyph.Minus -> 2; else -> 0 }
     Box(
-        Modifier.squash(source).size(52.dp).clip(CircleShape).background(Fir)
+        Modifier.squash(source).size(52.dp).alpha(if (enabled) 1f else .5f).sweaterButton(Wool, holes)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(24.dp), if (enabled) Wool else Seam) }
+    ) { if (holes == 0) Icon(icon, null, Modifier.size(24.dp), Pine) }
 }
 
 @Composable
