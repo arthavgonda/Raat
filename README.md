@@ -113,9 +113,15 @@ second, so every report has its own pattern. It grows while volunteers are asked
 request runs out, and is finished with a fringe when help arrives. In an emergency it disappears and the screen
 turns red. It is real cloth, drawn in code (`app/.../ui/Cloth.kt`, `web/js/cloth.js`), and you can drag it.
 
-Buttons are patches embroidered onto that blanket: satin threads on a slant, a padded middle, a thick border of
-short stitches as on a sewn-on badge, and a running stitch inside (`embroidered()` in `app/.../ui/Motion.kt`,
-`.patch` in `web/app.css`).
+Everything else is knitted too, like a sweater: every surface is plain stockinette, the lines between things are
+Fair Isle bands, and the bottom of the screen is finished with a ribbed hem (`app/.../ui/Sweater.kt`, `--knit` and
+`--band` in `web/app.css`). Buttons are patches embroidered onto it: satin threads on a slant, a padded middle, a
+thick border of short stitches as on a sewn-on badge, and a running stitch inside (`embroidered()` in
+`app/.../ui/Motion.kt`, `.patch` in `web/app.css`).
+
+There is no Report/Volunteer switch on the screen, since most people only ever do one of them. A volunteer opens on
+their own side; the round profile button at the top is the way to report someone, to volunteer, or to an NGO's
+dashboard.
 
 The first time Raat opens, it asks for location and the microphone on pages of their own, each with a short
 animation. Allowing plays one ending, refusing plays another and says what to do instead (type the place, type

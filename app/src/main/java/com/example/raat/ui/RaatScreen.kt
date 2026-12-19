@@ -32,6 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -225,6 +228,8 @@ fun RaatScreen(
     startPage: Int = FIRST_WELCOME,
     /** Off only in pictures of the screens, which cannot draw a web page. */
     maps: Boolean = true,
+    /** Opens with the profile showing: for the screen pictures. */
+    profile: Boolean = false,
 ) = CompositionLocalProvider(LocalStrings provides stringsFor(state.lang), LocalLang provides state.lang) {
     val here = at(state, volunteering)
     // Put off with "Later": asked again next time the app opens, if something needed is still missing.
@@ -251,7 +256,8 @@ fun RaatScreen(
     val change = listOf(here, state.report?.status, state.duty.job?.status, state.duty.onDuty)
     val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val mapHeight = (LocalConfiguration.current.screenHeightDp * if (LocalConfiguration.current.screenHeightDp < 700) .4f else .44f).dp + status
-    Surface(color = ground, contentColor = Wool) { Box {
+    var profileOpen by rememberSaveable(profile) { mutableStateOf(profile) }
+    Surface(color = ground, contentColor = Wool) { Box(Modifier.knitted()) {
         // Kept once loaded, and hidden off the map screens, so going back to one is instant.
         if (mapUsed) MapLayer(
             (mapAt ?: JSONObject()).put("top", status.value + if (landed) blanketHeight.value * LANDED + 10 else 56f).put("bottom", 22).toString(), mapped,
@@ -265,9 +271,9 @@ fun RaatScreen(
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 // Both sides named, the one you are on lit. Hidden while one thing needs all the attention.
                 val switching = here != At.OFFER && here != At.LISTEN && here != At.SEND && here != At.EMERGENCY && here != At.FIRST && here != At.CHAT
-                Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, volunteering.takeIf { switching }, setVolunteering) }
+                Box(Modifier.height(clear)) { TopBar(state.lang, go::setLang, initialOf(state), { profileOpen = true }.takeIf { switching }) }
                 // Over the map's lower edge, like a sheet.
-                Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground)
+                Column(Modifier.weight(1f).then(if (mapped) Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(ground).knitted()
                     .drawBehind { knitEdge() }.padding(top = 38.dp) else Modifier)) {
                 state.notice?.let { NoticeBar(it, go::dismissNotice) }
                 AnimatedContent(
@@ -296,40 +302,30 @@ fun RaatScreen(
                 }
             }
         }
+        // Finished with a ribbed hem, as a sweater is, in the space the system's buttons sit over.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .height(maxOf(14.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())).ribbed(lerp(ground, Color.Black, .22f)))
         AnimatedVisibility(popUp, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
             NewStepsSheet(state, perms, state.busy, go) { later = true; go.finishSetup() }
+        }
+        AnimatedVisibility(profileOpen, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
+            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }) { profileOpen = false }
         }
     } }
 }
 
 /**
- * Labels sewn onto the blanket: the name, Report and Volunteer side by side with the one you are on lit,
- * and the language. On a narrow phone the two sides take the name's place.
+ * Labels sewn onto the blanket: the name, the language, and the profile, which is the way between
+ * reporting and volunteering. No switch: most people only ever do one of them.
  */
 @Composable
-private fun TopBar(lang: Lang, setLang: (Lang) -> Unit, volunteering: Boolean?, choose: (Boolean) -> Unit) =
+private fun TopBar(lang: Lang, setLang: (Lang) -> Unit, initial: String?, openProfile: (() -> Unit)?) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         val shape = RoundedCornerShape(14.dp)
-        val s = LocalStrings.current
-        if (volunteering == null || LocalConfiguration.current.screenWidthDp >= 420) {
-            Box(Modifier.clip(shape).background(Pine).stitched(Rani, 14.dp, 4.dp).heightIn(min = 48.dp).padding(horizontal = 18.dp), Alignment.Center) {
-                Text(if (lang == Lang.HI) "रात" else "Raat", color = Wool, style = MaterialTheme.typography.labelLarge)
-            }
-            Spacer(Modifier.weight(1f))
+        Box(Modifier.clip(shape).background(Pine).stitched(Rani, 14.dp, 4.dp).heightIn(min = 48.dp).padding(horizontal = 18.dp), Alignment.Center) {
+            Text(if (lang == Lang.HI) "रात" else "Raat", color = Wool, style = MaterialTheme.typography.labelLarge)
         }
-        if (volunteering != null) {
-            Row(Modifier.clip(shape).background(Pine).border(1.6.dp, Seam, shape).padding(4.dp), Arrangement.spacedBy(2.dp)) {
-                for ((mine, label) in listOf(false to s.segReport, true to s.segVolunteer)) {
-                    val on = volunteering == mine
-                    Box(
-                        Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) Wool else Pine)
-                            .clickable(role = Role.Tab) { if (!on) choose(mine) }.heightIn(min = 40.dp).padding(horizontal = 13.dp),
-                        Alignment.Center,
-                    ) { Text(label, color = if (on) Pine else Lichen, style = MaterialTheme.typography.titleMedium, maxLines = 1) }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-        }
+        Spacer(Modifier.weight(1f))
         // Names the other language, in that language: one tap, and it can be found by someone who can't read this one.
         Box(
             Modifier.clip(shape).background(Wool).stitched(Pine.copy(alpha = .5f), 14.dp, 4.dp)
@@ -337,6 +333,7 @@ private fun TopBar(lang: Lang, setLang: (Lang) -> Unit, volunteering: Boolean?, 
                 .heightIn(min = 48.dp).padding(horizontal = 18.dp),
             Alignment.Center,
         ) { Text(if (lang == Lang.HI) "English" else "हिंदी", color = Pine, style = MaterialTheme.typography.titleMedium) }
+        if (openProfile != null) ProfileButton(initial, openProfile)
     }
 
 @Composable

@@ -37,6 +37,7 @@ const ICONS = {
   bike: "M20 11c-.18 0-.36.03-.53.05L17.41 9H20V6l-3.72 1.86L13.41 5H9v2h3.59l2 2H11l-4 2-2-2H0v2h4c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4l2 2h3l3.49-6.1 1.01 1.01C16.59 12.64 16 13.75 16 15c0 2.21 1.79 4 4 4s4-1.79 4-4-1.79-4-4-4zM4 17c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm16 0c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z",
   car: "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
   bell: "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
+  person: "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
   check: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
   chat: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z",
   camera: "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z",
@@ -1276,8 +1277,8 @@ function draw() {
     text($("name"), t.name);
     text($("language"), t.other);
     $("language").lang = S.lang === "hi" ? "en" : "hi";
-    $("seg").replaceChildren(...core.modes().map(m => h("button", { type: "button", "aria-pressed": String(m === mode()),
-      onclick: () => { if (m !== mode()) core.openTab(m); } }, t.modeShort[m])));
+    $("me").replaceChildren(initial() ?? icon("person", 24));
+    $("me").setAttribute("aria-label", t.profile);
   }
   open.update?.();
   open.fade();
@@ -1288,8 +1289,8 @@ function draw() {
   const notice = S.notice && !["badInvite", "badPhone"].includes(S.notice) ? t[S.notice] : "";
   text($("notice"), notice);
   hide($("notice"), !notice);
-  // Both sides, always named, with the one you are on lit. Hidden while one thing needs all the attention.
-  hide($("seg"), ["offer", "listen", "send", "emergency", "first", "register", "chat"].includes(here));
+  // Who you are, and the way to the other side. Hidden while one thing needs all the attention.
+  hide($("me"), ["offer", "listen", "send", "emergency", "first", "register", "chat"].includes(here));
   core.attend(t);
   // Put off with "Later": asked again next visit if something needed is still missing.
   const due = !putOff && (here === "duty" || here === "pending") && core.popUpDue();
@@ -1299,6 +1300,41 @@ function draw() {
 }
 
 $("language").onclick = () => core.setLang(S.lang === "hi" ? "en" : "hi");
+$("me").onclick = () => profile();
+
+/** The first letter of a volunteer's name, for the button that opens their profile. */
+const initial = () => S.name && (core.joined() || S.coordinator) ? [...S.name.trim()][0]?.toUpperCase() : null;
+
+/**
+ * The profile: who you are, and the way between reporting someone, volunteering and an NGO's dashboard.
+ * There is no switch on the screen: most people only ever do one of them.
+ */
+function profile() {
+  const el = h("dialog", { className: "sheet", "aria-label": t.profile });
+  const shut = () => { el.close(); el.remove(); };
+  const go = m => { shut(); if (m !== mode()) core.openTab(m); };
+  const row = (m, ico, label, sub) => {
+    const b = h("button", { type: "button", className: "patch " + (m === mode() ? "main" : "quiet"), "aria-current": String(m === mode()),
+      onclick: () => go(m) }, icon(ico, 26), h("span", {}, h("b", {}, label), h("small", {}, sub)), m === mode() && h("i", { className: "tick" }, icon("check", 22)));
+    return b;
+  };
+  const who = core.joined() ? (S.pending ? t.waitingFor(S.pending) : t.volunteerAt(S.memberOrg)) : S.coordinator || t.noAccount;
+  el.append(
+    h("div", { className: "scroll" },
+      h("div", { className: "whoami" }, h("span", { className: "label light me", "aria-hidden": "true" }, initial() ?? icon("person", 28)),
+        h("div", {}, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, S.name && initial() ? S.name : t.profile), note(who))),
+      h("hr"),
+      h("div", { className: "menu" },
+        row("report", "mic", t.meReport, t.meReportSub),
+        row("volunteer", "bike", core.joined() ? t.meVolunteering : t.firstVolunteer, core.joined() ? t.meVolunteeringSub : t.meJoinSub),
+        S.coordinator && row("ngo", "share", t.meNgo, S.coordinator)),
+      !S.coordinator && link(t.registerNgoLink, () => { shut(); core.setRegistering(true); })),
+    h("div", { className: "acts" }, link(t.close, shut)));
+  el.addEventListener("cancel", e => { e.preventDefault(); shut(); });
+  el.addEventListener("click", e => { if (e.target === el) shut(); });
+  document.body.append(el);
+  el.showModal();
+}
 $("notice").onclick = () => core.set({ notice: null });
 core.onChange(draw);
 addEventListener("resize", draw);

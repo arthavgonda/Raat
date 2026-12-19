@@ -63,6 +63,8 @@ class ScreensTest {
         "31-chat" to (State(report = coming, chatOpen = true) to false),
         "32-chat-volunteer" to (vol.copy(duty = vol.duty.copy(job = job.copy(chat = talk(true))), chatOpen = true) to true),
         "33-details-ask" to (State(onboarded = 2) to true),
+        "34-profile" to (State() to false),
+        "35-profile-volunteer" to (vol.copy(memberOrg = "Goonj Dehradun") to true),
         "06-resolved" to (State(report = report.copy(status = "RESOLVED", wave = null, outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
         "06-shared" to (State(report = report.copy(callbackPhone = "9811122333", timeline = steps("RECEIVED", "LOOKING", "OFFERED:3"))) to false),
         "07-emergency" to (State(report = report.copy(status = "EMERGENCY", emergency = true, timeline = steps("RECEIVED", "EMERGENCY"))) to false),
@@ -112,7 +114,7 @@ class ScreensTest {
             RaatTheme {
                 CompositionLocalProvider(LocalNow provides { now }, LocalCalm provides calm) {
                     RaatScreen(state.copy(lang = lang), place, true, false, false, volunteering, {}, object : Actions {},
-                        perms[showing.value] ?: Perms(), firstPage[showing.value] ?: 0)
+                        perms[showing.value] ?: Perms(), firstPage[showing.value] ?: 0, profile = showing.value.startsWith("34") || showing.value.startsWith("35"))
                 }
             }
         }

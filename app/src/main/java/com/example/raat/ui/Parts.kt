@@ -146,12 +146,9 @@ fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, col
 /** The thread a patch's border is sewn in: darker than a light patch, lighter than a dark one. */
 internal fun edge(fill: Color) = if (fill.luminance() > .3f) lerp(fill, Kohl, .38f) else lerp(fill, Wool, .2f)
 
-/** A running stitch between two things, in place of putting each in a box. */
+/** A band of Fair Isle knitting between two things, in place of putting each in a box. */
 @Composable
-fun StitchRule(modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().height(14.dp)) {
-    val dash = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 7.dp.toPx()))
-    drawLine(Seam, Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(), StrokeCap.Round, dash)
-}
+fun StitchRule(modifier: Modifier = Modifier) = FairIsle(modifier)
 
 /**
  * What the reporter said, as chips: how many, awake or asleep, then what they need.

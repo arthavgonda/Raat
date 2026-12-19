@@ -28,7 +28,7 @@ export const S = {
   tab: saved("tab") ?? "report", typing: false, draft: null, report: null, weave: JSON.parse(saved("weave") ?? "[]"),
   member: saved("member") === "1", duty: { onDuty: false, blankets: 1, offer: null, job: null },
   // pending: the NGO they joined, until its coordinator approves them. coordinator: the NGO they run.
-  pending: saved("pending") ?? "", coordinator: saved("coord") ?? "", org: null, orgAt: 0, hours: 12, memberOrg: saved("memberOrg") ?? "",
+  name: saved("name") ?? "", pending: saved("pending") ?? "", coordinator: saved("coord") ?? "", org: null, orgAt: 0, hours: 12, memberOrg: saved("memberOrg") ?? "",
   joinCode: (linkJoin ?? "").toUpperCase(), joinOrg: "",
   // On the page where an NGO registers itself.
   registering: linkNgo,
@@ -291,15 +291,16 @@ export function newReport() {
 export const join = (name, inviteCode, blankets, phone = "") => act(async () => {
   const r = await ask("POST", "/volunteers", { name: name.trim(), inviteCode: inviteCode.trim(), blankets, phone: phone.trim(), ...(S.travel && { travel: S.travel }) });
   const duty = { ...S.duty, name: name.trim(), blankets };
+  save("name", name.trim());
   // The rest of the introduction carries on as pages.
   save("welcomed", "1");
   if (r.status === "pending") {
     save("pending", r.org);
-    return set({ pending: r.org, duty, setup: true, known: true, welcomed: true });
+    return set({ pending: r.org, duty, name: name.trim(), setup: true, known: true, welcomed: true });
   }
   save("member", "1");
   save("pending", null);
-  set({ member: true, pending: "", duty, setup: true, known: true, welcomed: true });
+  set({ member: true, pending: "", duty, name: name.trim(), setup: true, known: true, welcomed: true });
 });
 /** Saved on the server, where dispatch uses it for how far to ask them and when they would arrive. */
 export const setTravel = travel => act(async () => {
@@ -369,8 +370,9 @@ async function whoAmI() {
   save("pending", pending || null);
   save("coord", me.coordinates || null);
   save("memberOrg", member && me.org || null);
+  save("name", me.name || null);
   if (S.member && !member) set({ notice: "removed", duty: { ...S.duty, onDuty: false, offer: null, job: null } });
-  set({ member, pending, travel, known: true, memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }) });
+  set({ member, pending, travel, known: true, name: me.name ?? "", memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }) });
 }
 
 // --------------------------------------------------------- coordinators ---
