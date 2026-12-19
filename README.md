@@ -150,7 +150,7 @@ prints the web address, an invite code, and coordinator links. Open `http://loca
 ## Tests
 
 ```
-cd backend && .venv/bin/python -m pytest       # 128 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 134 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
