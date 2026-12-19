@@ -107,7 +107,7 @@ Resources:
         - Version: "2012-10-17"
           Statement:
             - Effect: Allow
-              Action: [states:SendTaskSuccess, "geo-places:ReverseGeocode", "geo-routes:CalculateRoutes"]
+              Action: [states:SendTaskSuccess, "geo-places:ReverseGeocode", "geo-places:Suggest", "geo-routes:CalculateRoutes"]
               Resource: "*"
       Events:
         All:

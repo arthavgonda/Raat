@@ -92,8 +92,10 @@ volunteer who asked sees who is bringing them and when.
 <details>
 <summary><b>An NGO coordinator</b></summary>
 
-A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
-shelters and free beds, and a button to ask volunteers again when nobody went.
+A web dashboard for their area: tonight's reports, volunteers on duty and shelters on a real map (tap a report
+to open it), free beds, and a button to ask volunteers again when nobody went. To add a shelter they search its
+address or a landmark near it (Amazon Location suggests places), or tap the map, then drag the pin onto the door;
+the address under the pin is shown so they can check it. "Use where I am now" works too, when they are there.
 
 </details>
 <details>
@@ -153,6 +155,7 @@ flowchart LR
     API --> DB[("DynamoDB<br/>reports, volunteers, NGOs, shelters")]
     API --> S3[("S3<br/>recordings and photos, 1 day")]
     API --> SF["Step Functions<br/>one run per report"]
+    API --> LOC
     SF --> TR["Transcribe<br/>Hindi or English"]
     SF --> AG["Lambda: agent<br/>Strands Agents + Bedrock Nova Micro"]
     SF --> WK["Lambda: worker<br/>ask 3 nearest, wait, ask 3 more"]
@@ -174,7 +177,7 @@ flowchart LR
 | **Amazon Transcribe** | Turns the voice report into text, detecting Hindi or English. |
 | **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Records expire after 30 days. |
 | **Amazon S3** | Holds voice recordings so the volunteer can listen, and photos sent in the chat. A lifecycle rule deletes both after one day. |
-| **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), and a place name for reports from the web (reverse geocoding). |
+| **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), a place name for reports from the web (reverse geocoding), and the address search and pin address when an NGO adds a shelter (place suggestions, reverse geocoding). |
 | **Amazon CloudWatch Logs** | Logs for every function. |
 
 </details>

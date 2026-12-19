@@ -414,11 +414,22 @@ export const registerNgo = (name, contact, phone, city) => act(async () => {
 export const removeMember = id => coordinate("POST", `/org/members/${id}/remove`, {});
 export const newJoinCode = () => coordinate("POST", "/org/code", {});
 export const shelterBeds = (id, beds) => coordinate("POST", `/org/shelters/${id}/beds`, { beds });
-export const addShelter = (name, beds, phone) => act(async () => {
-  const at = await placeWithin(15000);
-  if (!at) return set({ notice: "needLocation" });
+/** A shelter where the coordinator put its pin. */
+export const addShelter = (name, beds, phone, at) => act(async () => {
+  if (!at) return set({ notice: "pickPlace" });
   set({ org: await ask("POST", "/org/shelters", { name: name.trim(), beds, phone: phone.trim(), lat: at.lat, lng: at.lng }), orgAt: Date.now() });
 });
+/** Places matching what was typed, from Amazon Location, nearest to [near] first. */
+export async function findPlaces(q, near) {
+  const where = near ? `&lat=${near.lat.toFixed(5)}&lng=${near.lng.toFixed(5)}` : "";
+  return (await ask("GET", `/org/places?q=${encodeURIComponent(q)}${where}`)).places;
+}
+/** The address at a point, for the pin. */
+export async function placeName(lat, lng) {
+  return (await ask("GET", `/org/places?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}`)).label;
+}
+/** Where this device is, waiting up to 15 seconds. */
+export const placeHere = () => placeWithin(15000);
 export const joinLink = () => `${location.origin}/?join=${S.org.joinCode}`;
 /** What a volunteer is sent: who is asking, what to do, the code for the app, and the link. */
 export function joinShare(t) {

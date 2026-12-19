@@ -538,3 +538,47 @@ body.emergency::after { background-color: var(--deep); }
     var(--knit), var(--pocket);
   box-shadow: 0 2px 0 rgb(0 0 0 / .3), 0 8px 16px rgb(0 0 0 / .2);
 }
+
+/* The dashboard on the real map: shelters as houses, volunteers as diamonds, reports as dots in their colour. */
+.map.real .gl { position: absolute; inset: 0; }
+.map.real > .note { pointer-events: none; z-index: 2; }
+.map.real .key { z-index: 2; left: 14px; right: auto; padding: 6px 10px; border-radius: 12px; background: color-mix(in srgb, var(--fir) 82%, transparent); }
+.map.real .mapboxgl-ctrl-group { border-radius: 12px; overflow: hidden; }
+.map.real [role=button] { cursor: pointer; outline: none; }
+.dm { display: block; }
+.dm + b, .dm + b + small { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  font: 700 13px/16px Anek, sans-serif; color: var(--wool); text-shadow: 0 0 3px var(--fir), 0 0 3px var(--fir), 0 0 2px var(--fir); }
+.dm + b { top: 22px; } .dm + b + small { top: 38px; font-weight: 400; color: var(--lichen); }
+.dm + b:empty, .dm + b + small:empty { display: none; }
+.dm-shelter { width: 22px; height: 22px; background: var(--wool); border: 2.5px solid var(--kohl); clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%); }
+.dm-vol { width: 13px; height: 13px; transform: rotate(45deg); background: var(--lichen); border: 2px solid var(--kohl); }
+.dm-vol.busy { background: var(--rani); }
+.dm-rep { width: 18px; height: 18px; border-radius: 50%; background: var(--c); border: 3px solid var(--kohl); box-shadow: 0 2px 8px rgb(0 0 0 / .45);
+  transition: transform .3s var(--spring); }
+.dm-rep.k-need, .dm-rep.k-emergency { animation: dm-pulse 1.8s infinite; }
+.dm-rep.chosen, [role=button]:focus-visible > .dm-rep { transform: scale(1.35); border-color: var(--wool); }
+@keyframes dm-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 70%, transparent); } 100% { box-shadow: 0 0 0 16px transparent; } }
+@media (prefers-reduced-motion: reduce) { .dm-rep { animation: none !important; } }
+
+/* Placing a shelter: search with suggestions, a map with a pin to drag, the address under the pin. */
+.where, .picker { display: flex; flex-direction: column; gap: 10px; }
+.picker .searchbox { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 1.5px solid #6E9C8B; border-radius: 18px;
+  background: color-mix(in srgb, var(--pine) 82%, transparent); }
+.picker .searchbox:focus-within { border-color: var(--rani); }
+.picker .searchbox > svg { flex: none; color: var(--rani); }
+.picker .searchbox input { flex: 1; min-width: 0; padding: 14px 0; font: 600 18px/24px Anek, sans-serif; outline: 0; caret-color: var(--rani); }
+.picker .suggest { position: absolute; left: -1.5px; right: -1.5px; top: calc(100% + 6px); z-index: 20; margin: 0; padding: 6px; list-style: none;
+  border-radius: 18px; background: var(--fir); box-shadow: inset 0 0 0 1.5px var(--seam), 0 14px 30px rgb(0 0 0 / .45); max-height: 300px; overflow: auto; }
+.picker .suggest li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; cursor: pointer; }
+.picker .suggest li b { font: 700 16px/20px Anek, sans-serif; }
+.picker .suggest li small { font: 400 14px/18px Anek, sans-serif; color: var(--lichen); }
+.picker .suggest li:hover, .picker .suggest li[aria-selected=true] { background: color-mix(in srgb, var(--rani) 16%, transparent); }
+.picker .suggest li.none { cursor: default; color: var(--lichen); }
+.picker .suggest li.none:hover { background: none; }
+.pick-map { position: relative; height: 260px; border-radius: 18px; overflow: hidden; background: var(--fir); box-shadow: inset 0 0 0 1.5px var(--seam); }
+.pick-pin { cursor: grab; }
+.pick-pin i { display: block; width: 30px; height: 30px; margin-bottom: 4px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--rani);
+  border: 3px solid var(--kohl); box-shadow: 0 6px 14px rgb(0 0 0 / .5); animation: pick-drop .5s cubic-bezier(.2, 1.4, .4, 1); }
+.pick-pin:active { cursor: grabbing; }
+@keyframes pick-drop { from { transform: translateY(-30px) rotate(-45deg); opacity: 0; } }
+.picker > .link { align-self: flex-start; }

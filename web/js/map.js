@@ -84,6 +84,30 @@ function marker(kind, label) {
   return el;
 }
 
+const preset = () => document.documentElement.dataset.theme === "light" ? "day" : "night";
+
+/**
+ * A plain map, for the NGO dashboard and for placing a shelter: Raat's style and look, flat, with zoom buttons and
+ * none of the night's story. Resolves to { gl, map }, or null without a token.
+ */
+export async function plainMap(el, view = {}) {
+  if (!hasMap()) return null;
+  const gl = await load();
+  gl.accessToken = TOKEN;
+  if (!document.getElementById("rm-style")) document.head.append(Object.assign(document.createElement("style"), { id: "rm-style", textContent: STYLE }));
+  el.classList.add("rm-host");
+  const map = new gl.Map({ container: el, style: "mapbox://styles/mapbox/standard", center: [78.96, 22.59], zoom: 3.6, ...view,
+    config: { basemap: { lightPreset: preset(), showPointOfInterestLabels: true, showTransitLabels: false } },
+    attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new gl.AttributionControl({ compact: true }), "bottom-right");
+  map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
+  new MutationObserver(() => map.setConfigProperty("basemap", "lightPreset", preset()))
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  new ResizeObserver(() => map.resize()).observe(el);
+  return { gl, map };
+}
+
 /**
  * Draws Raat's state on a map in [el]. show() takes, each optional:
  *   me {lat, lng, label, ball}, spot {lat, lng, label, asking}, area {lat, lng, radiusM, label},

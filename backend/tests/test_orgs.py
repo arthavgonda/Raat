@@ -120,3 +120,17 @@ def test_a_volunteer_does_not_lose_their_place_to_another_code(w):
     s, b2 = w.call("POST", "/volunteers", {"name": "Asha", "inviteCode": b["joinCode"], "phone": "9876543210"}, vol)
     assert (s, b2) == (409, {"error": "already_volunteer"})
     assert w.call("GET", "/me", None, vol)[1]["role"] == "volunteer"
+
+
+def test_coordinators_find_a_shelter_by_address(w, monkeypatch):
+    from raat import routes
+    seen = []
+    monkeypatch.setattr(routes, "suggest_places", lambda text, lat=None, lng=None: seen.append((text, lat)) or
+                        [{"title": "Rain basera", "label": "Rain basera, ISBT, Delhi", "lat": 28.66, "lng": 77.23}])
+    monkeypatch.setattr(routes, "place_name", lambda lat, lng: "ISBT, Delhi")
+    _, coord, _ = ngo(w)
+    s, found = w.call("GET", f"/org/places?q=rain+basera&lat={HERE[0]}&lng={HERE[1]}", None, coord)
+    assert s == 200 and found["places"][0]["lat"] == 28.66 and seen == [("rain basera", HERE[0])]
+    assert w.call("GET", "/org/places?q=ra", None, coord)[1] == {"places": []}  # too short to search
+    assert w.call("GET", f"/org/places?lat={HERE[0]}&lng={HERE[1]}", None, coord)[1] == {"label": "ISBT, Delhi"}
+    assert w.call("GET", "/org/places?q=rain+basera", None, w.phone())[0] == 403  # only coordinators

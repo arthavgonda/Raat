@@ -2,7 +2,7 @@
 // restarts while a report moves along. The same screens as ui/ReportScreens.kt and VolunteerScreens.kt.
 import * as core from "./core.js";
 import { HEM, House, ROWS, WEAVE_ROWS, fromId, fromVoice } from "./knit.js";
-import { createMap, hasMap } from "./map.js";
+import { createMap, hasMap, plainMap } from "./map.js";
 import { Stage, isCalm, yarnBall } from "./stage.js";
 import { words } from "./strings.js";
 
@@ -304,6 +304,173 @@ function chart(pick) {
     svg.replaceChildren(...marks);
   }
   return { el, put };
+}
+
+/**
+ * The NGO's area on the real map: shelters, volunteers, and tonight's reports, which open when tapped. A volunteer
+ * on their way is joined to the person by a strand. Without a map the knitting chart stands in.
+ */
+function areaMap(pick) {
+  if (!hasMap()) return chart(pick);
+  const host = h("div", { className: "gl" }), empty = note(""), key = h("p", { className: "key" });
+  const el = h("div", { className: "map real" }, host, empty, key);
+  let gl = null, map = null, ready = false, last = null, framed = "", chosen = null;
+  const marks = new Map();
+  plainMap(host).then(r => {
+    if (!r) return;
+    ({ gl, map } = r);
+    map.on("load", () => {
+      map.addSource("dm-strands", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "dm-strands", type: "line", source: "dm-strands", slot: "top", layout: { "line-cap": "round" },
+        paint: { "line-color": "#FF86B4", "line-width": 3, "line-dasharray": [0.5, 2], "line-emissive-strength": 1 } });
+      ready = true;
+      if (last) put(...last);
+    });
+    map.on("click", e => { if (e.originalEvent.target === map.getCanvas()) pick(null); });
+  }).catch(() => {});
+
+  function put(o, reports, sel) {
+    last = [o, reports, sel];
+    el.setAttribute("aria-label", t.mapLabel);
+    key.replaceChildren(h("span", { className: "v" }, t.legendVolunteer), h("span", { className: "s" }, t.legendShelter));
+    const vols = o.members.filter(m => m.lat !== undefined), all = [...reports, ...o.shelters, ...vols];
+    text(empty, o.hasArea ? (all.length ? "" : t.quiet(o.hours)) : t.noArea);
+    hide(empty, !empty.textContent);
+    if (!ready) return;
+    const want = new Map();
+    for (const s of o.shelters) want.set("s" + s.id, { p: s, cls: "dm-shelter", label: s.name, sub: t.nBeds(s.beds), title: `${s.name}: ${t.nBeds(s.beds)}` });
+    for (const v of vols) want.set("v" + v.id, { p: v, cls: "dm-vol" + (v.job ? " busy" : ""), title: v.name });
+    for (const r of reports) want.set("r" + r.id, { p: r, cls: `dm-rep k-${bucket(r)}${r.id === sel ? " chosen" : ""}`, title: `${t.bucket[bucket(r)]}: ${summary(r)}`, r });
+    for (const [k, m] of marks) if (!want.has(k)) { m.remove(); marks.delete(k); }
+    for (const [k, w] of want) {
+      let m = marks.get(k);
+      if (!m) {
+        const dom = h("div", {}, h("i"), h("b"), h("small"));
+        if (w.r) {
+          dom.tabIndex = 0;
+          dom.setAttribute("role", "button");
+          dom.addEventListener("click", e => { e.stopPropagation(); pick(w.r.id); });
+          dom.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") pick(w.r.id); });
+        }
+        m = new gl.Marker({ element: dom }).setLngLat([+w.p.lng, +w.p.lat]).addTo(map);
+        marks.set(k, m);
+      } else m.setLngLat([+w.p.lng, +w.p.lat]);
+      const dom = m.getElement(), [, b, small] = dom.children;
+      dom.firstChild.className = "dm " + w.cls;
+      dom.title = w.title;
+      if (w.r) dom.setAttribute("aria-label", w.title);
+      dom.style.zIndex = w.r ? (w.r.id === sel ? 9 : 3) : 1;
+      text(b, w.label ?? ""); text(small, w.sub ?? "");
+    }
+    const strands = reports.flatMap(r => {
+      const v = r.volunteerId && vols.find(m => m.id === r.volunteerId);
+      return v && bucket(r) === "going" ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[+v.lng, +v.lat], [+r.lng, +r.lat]] } }] : [];
+    });
+    map.getSource("dm-strands")?.setData({ type: "FeatureCollection", features: strands });
+    // Frame everything when what is on the map changes; follow a report when one is picked.
+    const ids = [...want.keys()].sort().join();
+    if (ids !== framed && all.length) {
+      framed = ids;
+      const b = new gl.LngLatBounds();
+      all.forEach(p => b.extend([+p.lng, +p.lat]));
+      map.fitBounds(b, { padding: 70, maxZoom: 15, duration: 900 });
+    }
+    const r = sel && reports.find(x => x.id === sel);
+    if (r && chosen !== sel) map.easeTo({ center: [+r.lng, +r.lat], zoom: Math.max(map.getZoom(), 14), duration: 700 });
+    chosen = sel;
+  }
+  return { el, put };
+}
+
+/**
+ * Where a shelter is. Search an address or landmark (Amazon Location suggests places), tap the map, or drag the pin
+ * onto the shelter; or use where you stand. The address under the pin is shown, so the coordinator can check it.
+ */
+function placePicker(changed) {
+  let at = null, timer = 0, n = 0, map = null, gl = null, pin = null, active = -1, found = [];
+  const input = h("input", { type: "search", autocomplete: "off", placeholder: t.placeSearch, "aria-label": t.placeSearch,
+    role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "place-list" });
+  const list = h("ul", { className: "suggest", id: "place-list", role: "listbox", hidden: true });
+  const host = h("div", { className: "pick-map" }), where = note(t.placeNone);
+  const mine = button("link small", t.placeMine, async () => {
+    text(where, t.locating);
+    const p = await core.placeHere();
+    if (p) put(p.lat, p.lng, null, 17); else text(where, t.locationBlocked);
+  }, "pin");
+  const el = h("div", { className: "picker" }, h("div", { className: "searchbox" }, icon("pin", 20), input, list), hasMap() && host, where, mine);
+
+  const show = (items, searched = false) => {
+    found = items; active = -1;
+    list.replaceChildren(...items.map((p, i) => h("li", { role: "option", id: "place-" + i, onmousedown: e => { e.preventDefault(); choose(i); } },
+      h("b", {}, p.title), h("small", {}, p.label.replace(p.title + ", ", "")))));
+    if (!items.length && searched) list.append(h("li", { className: "none" }, t.placeNoMatch));
+    list.hidden = !list.children.length;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+  };
+  const choose = i => {
+    const p = found[i];
+    if (!p) return;
+    n++;
+    clearTimeout(timer);
+    input.value = p.title;
+    show([]);
+    put(p.lat, p.lng, p.label, 17);
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) return show([]);
+    timer = setTimeout(async () => {
+      const mine = ++n, c = map?.getZoom() > 8 ? map.getCenter() : at ?? S.place;
+      const items = await core.findPlaces(q, c && { lat: c.lat, lng: c.lng ?? c.lon }).catch(() => []);
+      if (mine === n && document.activeElement === input) show(items, true);
+    }, 320);
+  });
+  input.addEventListener("keydown", e => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+      [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === active)));
+      input.setAttribute("aria-activedescendant", "place-" + active);
+    } else if (e.key === "Enter") { e.preventDefault(); choose(Math.max(0, active)); }
+    else if (e.key === "Escape") show([]);
+  });
+  input.addEventListener("blur", () => setTimeout(() => show([]), 150));
+
+  // The pin: placed by a search, a tap or "where I am", then dragged to the door.
+  let naming = 0;
+  async function put(lat, lng, label, zoom) {
+    at = { lat, lng };
+    changed();
+    if (pin) pin.setLngLat([lng, lat]);
+    else if (map) {
+      const dom = h("div", { className: "pick-pin" }, h("i"));
+      pin = new gl.Marker({ element: dom, draggable: true, anchor: "bottom" }).setLngLat([lng, lat]).addTo(map);
+      pin.on("dragend", () => { const p = pin.getLngLat(); put(p.lat, p.lng); });
+    }
+    if (map && zoom) map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), duration: 800 });
+    if (label) return text(where, t.placeAt(label));
+    text(where, t.placeAtPin);
+    const mine = ++naming;
+    const name = await core.placeName(lat, lng).catch(() => "");
+    if (mine === naming && name) text(where, t.placeAt(name));
+  }
+  return {
+    el,
+    get at() { return at; },
+    open() {
+      if (map || !hasMap()) return;
+      const near = S.org?.shelters?.[0] ?? S.place;
+      plainMap(host, near ? { center: [+near.lng, +near.lat], zoom: 13 } : {}).then(r => {
+        if (!r) return;
+        ({ gl, map } = r);
+        map.on("click", e => put(e.lngLat.lat, e.lngLat.lng));
+        if (at) put(at.lat, at.lng);
+      }).catch(() => {});
+    },
+    reset() { at = null; input.value = ""; show([]); pin?.remove(); pin = null; text(where, t.placeNone); },
+  };
 }
 
 // ------------------------------------------------------------- screens ---
@@ -657,7 +824,7 @@ const screens = {
     const onDuty = note(""), bedsFree = note("");
     const legend = h("div", { className: "legend" }, h("div", { className: "windows" }, windows),
       h("div", { className: "buckets", role: "group", "aria-label": t.showHide }, kinds), h("div", { className: "sums" }, onDuty, bedsFree));
-    const map = chart(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
+    const map = areaMap(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
     const peopleBox = h("div", { className: "manage people-sec" }), sheltersBox = h("div", { className: "manage shelters-sec" });
     // First steps for a new NGO, at the top on a phone and in the left column on a wide screen.
     const startBox = h("div", { className: "start-box" }), checkBox = h("div", { className: "start-box" });
@@ -684,10 +851,17 @@ const screens = {
     const shelterName = h("input", { maxLength: 60, autocomplete: "off", oninput: () => draw() });
     const shelterPhone = h("input", { type: "tel", maxLength: 16, inputMode: "tel" });
     const step = blankets(() => beds, n => { beds = Math.min(500, n); step.update(false, 500); });
-    const addNow = main(t.addShelterNow, () => core.addShelter(shelterName.value, beds, shelterPhone.value));
+    const place = placePicker(() => draw());
+    const addNow = main(t.addShelterNow, async () => {
+      const before = S.org?.shelters?.length ?? 0;
+      await core.addShelter(shelterName.value, beds, shelterPhone.value, place.at);
+      if ((S.org?.shelters?.length ?? 0) > before) { shelterName.value = ""; shelterPhone.value = ""; beds = 0; step.update(false, 500); place.reset(); draw(); }
+    });
     const form = h("div", { className: "stack card", hidden: true }, field(t.shelterName, shelterName),
-      h("div", { className: "row between" }, h("p", { className: "strong" }, t.bedsFree), step), field(t.shelterPhone, shelterPhone), note(t.addHere), addNow);
-    const open = quiet(t.addShelter, () => { form.hidden = false; open.hidden = true; shelterName.focus(); }, "plus");
+      h("div", { className: "where" }, h("p", { className: "strong" }, t.placeTitle), place.el),
+      h("div", { className: "row between" }, h("p", { className: "strong" }, t.bedsFree), step), field(t.shelterPhone, shelterPhone), addNow);
+    const openForm = () => { form.hidden = false; open.hidden = true; place.open(); shelterName.focus(); };
+    const open = quiet(t.addShelter, openForm, "plus");
     sheltersBox.append(places, noPlaces, open, form);
     const shelter = s => {
       let n = s.beds;
@@ -701,7 +875,7 @@ const screens = {
 
     // A new NGO's first steps, ticked off as they happen, and gone once all three are done.
     const started = o => {
-      const steps = [[o.shelters.length > 0, t.startShelter, () => { sec = "shelters"; sel = null; paint(); form.hidden = false; open.hidden = true; shelterName.focus(); }],
+      const steps = [[o.shelters.length > 0, t.startShelter, () => { sec = "shelters"; sel = null; paint(); openForm(); }],
         [o.members.length > 0, t.startLink, shareJoin],
         [o.members.some(m => m.status !== "pending"), t.startApprove, () => { sec = "people"; sel = null; paint(); }]];
       if (steps.every(([done]) => done)) return null;
@@ -803,7 +977,7 @@ const screens = {
     return {
       top: [dash], bottom: [],
       update() {
-        addNow.disabled = S.busy || !shelterName.value.trim();
+        addNow.disabled = S.busy || !shelterName.value.trim() || !place.at;
         step.update(false, 500);
         const s = Math.round((Date.now() - S.orgAt) / 1000);
         text(live, !S.org ? "" : s < 20 ? t.live : t.updatedAgo(s));

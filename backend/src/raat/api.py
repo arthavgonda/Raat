@@ -264,6 +264,18 @@ def add_shelter(me, body, _id):
     return org_view(me, None, None)
 
 
+def find_places(me, body, _id):
+    """For placing a shelter: places matching what was typed (q), or the address at a point (lat, lng)."""
+    coordinator(me)
+    text = _clean(body.get("q"), 120)
+    near = (_float(body, "lat", -90, 90), _float(body, "lng", -180, 180)) if body.get("lat") and body.get("lng") else (None, None)
+    if text:
+        return {"places": routes.suggest_places(text, *near) if len(text) >= 3 else []}
+    if near[0] is None:
+        raise Http(400, "bad_q")
+    return {"label": routes.place_name(*near)}
+
+
 def shelter_beds(me, body, shelter_id):
     if not orgs.set_beds(coordinator(me), shelter_id, _int(body.get("beds"), 0, 500, "beds")):
         raise Http(404, "not_found")
@@ -689,6 +701,7 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("POST", "/org/members/([^/]+)/remove", remove_member),
     ("POST", "/org/code", new_join_code),
     ("POST", "/org/shelters", add_shelter),
+    ("GET", "/org/places", find_places),
     ("POST", "/org/shelters/([^/]+)/beds", shelter_beds),
     ("POST", "/org/reports/([^/]+)/again", ask_again),
     ("POST", "/devices", register),

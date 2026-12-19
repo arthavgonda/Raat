@@ -60,6 +60,33 @@ def route_line(from_lat, from_lng, lat, lng, travel=None):
         return None
 
 
+def suggest_places(text, lat=None, lng=None):
+    """Places in India matching what a coordinator typed, nearest first: [{title, label, lat, lng}]. Empty if none."""
+    if not config.USE_LOCATION or not spend.allowed():
+        return []
+    args = {"QueryText": text, "MaxResults": 5, "Language": "en", "Filter": {"IncludeCountries": ["IND"]},
+            "AdditionalFeatures": ["Core"]}  # Core: each place's position, at the same price
+    if lat is not None:
+        args["BiasPosition"] = [float(lng), float(lat)]
+    else:
+        args["BiasPosition"] = [78.96, 22.59]  # the middle of India
+    try:
+        found = boto3.client("geo-places").suggest(**args)["ResultItems"]
+        spend.add("location", spend.PLACE)
+    except Exception:
+        log.exception("could not suggest places")
+        return []
+    out = []
+    for item in found:
+        place = item.get("Place") or {}
+        if not place.get("Position"):
+            continue
+        label = (place.get("Address") or {}).get("Label", "")
+        lng_, lat_ = place["Position"]
+        out.append({"title": item.get("Title", ""), "label": label, "lat": lat_, "lng": lng_})
+    return out
+
+
 def place_name(lat, lng):
     """A short address for someone whose browser could not name the place. Empty if unknown."""
     if not config.USE_LOCATION or not spend.allowed():
