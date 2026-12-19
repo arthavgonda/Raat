@@ -278,6 +278,8 @@ noscript { position: fixed; inset: auto 0 0; z-index: 3; padding: 24px; backgrou
   .dash { display: grid; grid-template-columns: 290px minmax(0, 1fr) 380px; grid-template-rows: auto minmax(0, 1fr); gap: 14px 20px; height: 100%; padding: 0;
     grid-template-areas: "head map feed" "legend map feed"; }
   .dash:not([data-sec=tonight]) { grid-template-columns: 290px minmax(0, 720px); grid-template-areas: "head manage" ". manage"; }
+  .dash.quiet[data-sec=tonight] { grid-template-columns: 290px minmax(0, 1fr); grid-template-areas: "head map" "legend map"; }
+  .dash.quiet[data-sec=tonight] > .feed { display: none; }
   .head { grid-area: head; } .legend { grid-area: legend; } .dash > .map { grid-area: map; } .feed { grid-area: feed; } .manage { grid-area: manage; }
   .legend, .feed, .manage { min-height: 0; overflow: auto; scrollbar-width: thin; padding-right: 4px; }
   .buckets { overflow: visible; margin: 0; padding: 0; }
@@ -542,18 +544,29 @@ body.emergency::after { background-color: var(--deep); }
 /* The dashboard on the real map: shelters as houses, volunteers as diamonds, reports as dots in their colour. */
 .map.real .gl { position: absolute; inset: 0; }
 .map.real > .note { pointer-events: none; z-index: 2; }
-.map.real .key { z-index: 2; left: 14px; right: auto; padding: 6px 10px; border-radius: 12px; background: color-mix(in srgb, var(--fir) 82%, transparent); }
-.map.real .mapboxgl-ctrl-group { border-radius: 12px; overflow: hidden; }
+.map.real .key { z-index: 2; left: 14px; right: auto; padding: 6px 12px; border-radius: 12px; background: var(--fir);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .3); outline: 1.5px dashed color-mix(in srgb, var(--rani) 60%, transparent); outline-offset: -4px; }
 .map.real [role=button] { cursor: pointer; outline: none; }
+.map.real .tip { position: absolute; z-index: 2; left: 50%; bottom: 34px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 40px);
+  margin: 0; padding: 10px 16px; border-radius: 14px; background: var(--fir); color: var(--wool); text-align: center; font: 600 16px/22px Anek, sans-serif;
+  box-shadow: 0 6px 18px rgb(0 0 0 / .35); outline: 1.5px dashed color-mix(in srgb, var(--rani) 60%, transparent); outline-offset: -4px; }
+/* Mapbox's zoom buttons as Raat's cream buttons. */
+.rm-host .mapboxgl-ctrl-group { background: #FBF6EC; border-radius: 14px; overflow: hidden; box-shadow: 0 3px 0 rgb(0 0 0 / .25), 0 6px 14px rgb(0 0 0 / .25); }
+.rm-host .mapboxgl-ctrl-group button { width: 38px; height: 38px; }
+.rm-host .mapboxgl-ctrl-group button + button { border-top: 1.5px dashed color-mix(in srgb, var(--pine) 35%, transparent); }
+.rm-host .mapboxgl-ctrl-top-right { top: 6px; right: 6px; }
 .dm { display: block; }
-.dm + b, .dm + b + small { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
-  font: 700 13px/16px Anek, sans-serif; color: var(--wool); text-shadow: 0 0 3px var(--fir), 0 0 3px var(--fir), 0 0 2px var(--fir); }
-.dm + b { top: 22px; } .dm + b + small { top: 38px; font-weight: 400; color: var(--lichen); }
-.dm + b:empty, .dm + b + small:empty { display: none; }
-.dm-shelter { width: 22px; height: 22px; background: var(--wool); border: 2.5px solid var(--kohl); clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%); }
-.dm-vol { width: 13px; height: 13px; transform: rotate(45deg); background: var(--lichen); border: 2px solid var(--kohl); }
+.dm + b { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  padding: 4px 10px; border-radius: 10px; background: var(--pine); color: var(--wool); font: 700 13px/16px Anek, sans-serif;
+  box-shadow: 0 4px 12px rgb(0 0 0 / .35); outline: 1.5px dashed color-mix(in srgb, var(--rani) 70%, transparent); outline-offset: -4px; }
+.dm + b small { display: block; font-weight: 400; color: var(--lichen); text-align: center; }
+.dm + b:empty { display: none; }
+.dm-shelter { width: 30px; height: 30px; border-radius: 9px; background: var(--haldi); border: 3px solid var(--kohl); display: grid; place-items: center;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--haldi) 30%, transparent), 0 6px 14px rgb(0 0 0 / .4); }
+.dm-shelter::before { content: ""; width: 14px; height: 13px; background: var(--kohl); clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%); }
+.dm-vol { width: 15px; height: 15px; transform: rotate(45deg); background: var(--lichen); border: 2.5px solid var(--kohl); }
 .dm-vol.busy { background: var(--rani); }
-.dm-rep { width: 18px; height: 18px; border-radius: 50%; background: var(--c); border: 3px solid var(--kohl); box-shadow: 0 2px 8px rgb(0 0 0 / .45);
+.dm-rep { width: 20px; height: 20px; border-radius: 50%; background: var(--c); border: 3px solid var(--kohl); box-shadow: 0 2px 8px rgb(0 0 0 / .45);
   transition: transform .3s var(--spring); }
 .dm-rep.k-need, .dm-rep.k-emergency { animation: dm-pulse 1.8s infinite; }
 .dm-rep.chosen, [role=button]:focus-visible > .dm-rep { transform: scale(1.35); border-color: var(--wool); }
@@ -575,10 +588,10 @@ body.emergency::after { background-color: var(--deep); }
 .picker .suggest li:hover, .picker .suggest li[aria-selected=true] { background: color-mix(in srgb, var(--rani) 16%, transparent); }
 .picker .suggest li.none { cursor: default; color: var(--lichen); }
 .picker .suggest li.none:hover { background: none; }
-.pick-map { position: relative; height: 260px; border-radius: 18px; overflow: hidden; background: var(--fir); box-shadow: inset 0 0 0 1.5px var(--seam); }
+.pick-map { position: relative; height: 300px; border-radius: 18px; overflow: hidden; background: var(--fir); box-shadow: inset 0 0 0 1.5px var(--seam); }
 .pick-pin { cursor: grab; }
 .pick-pin i { display: block; width: 30px; height: 30px; margin-bottom: 4px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--rani);
   border: 3px solid var(--kohl); box-shadow: 0 6px 14px rgb(0 0 0 / .5); animation: pick-drop .5s cubic-bezier(.2, 1.4, .4, 1); }
 .pick-pin:active { cursor: grabbing; }
 @keyframes pick-drop { from { transform: translateY(-30px) rotate(-45deg); opacity: 0; } }
-.picker > .link { align-self: flex-start; }
+.picker > .patch { align-self: flex-start; }

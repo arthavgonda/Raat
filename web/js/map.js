@@ -85,6 +85,15 @@ function marker(kind, label) {
 }
 
 const preset = () => document.documentElement.dataset.theme === "light" ? "day" : "night";
+// The dashboard's map in Raat's own colours: pine and wool at night, wool and pine by day. Few labels.
+const KNIT = {
+  night: { colorLand: "#0E3A2F", colorGreenspace: "#155040", colorWater: "#0A2C33", colorRoads: "#2C6553", colorTrunks: "#3F7A66",
+    colorMotorways: "#5B8F7B", colorPlaceLabels: "#F6EEDF", colorRoadLabels: "#B7D3C6", colorBuildings: "#174A3D" },
+  day: { colorLand: "#F4ECDD", colorGreenspace: "#D9E7CF", colorWater: "#BFD9DD", colorRoads: "#FFFFFF", colorTrunks: "#F3D9A6",
+    colorMotorways: "#F1C98A", colorPlaceLabels: "#0B3A2E", colorRoadLabels: "#3F5F55", colorBuildings: "#E8DDCB" },
+};
+const knit = () => ({ lightPreset: preset(), ...KNIT[preset()], showPointOfInterestLabels: false, showTransitLabels: false,
+  show3dObjects: false, showPedestrianRoads: false });
 
 /**
  * A plain map, for the NGO dashboard and for placing a shelter: Raat's style and look, flat, with zoom buttons and
@@ -97,12 +106,11 @@ export async function plainMap(el, view = {}) {
   if (!document.getElementById("rm-style")) document.head.append(Object.assign(document.createElement("style"), { id: "rm-style", textContent: STYLE }));
   el.classList.add("rm-host");
   const map = new gl.Map({ container: el, style: "mapbox://styles/mapbox/standard", center: [78.96, 22.59], zoom: 3.6, ...view,
-    config: { basemap: { lightPreset: preset(), showPointOfInterestLabels: true, showTransitLabels: false } },
-    attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false });
+    config: { basemap: knit() }, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false });
   map.touchZoomRotate.disableRotation();
   map.addControl(new gl.AttributionControl({ compact: true }), "bottom-right");
   map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
-  new MutationObserver(() => map.setConfigProperty("basemap", "lightPreset", preset()))
+  new MutationObserver(() => Object.entries(knit()).forEach(([k, v]) => map.setConfigProperty("basemap", k, v)))
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   new ResizeObserver(() => map.resize()).observe(el);
   return { gl, map };

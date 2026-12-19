@@ -303,7 +303,7 @@ function chart(pick) {
     }
     svg.replaceChildren(...marks);
   }
-  return { el, put };
+  return { el, put, tip() {} };
 }
 
 /**
@@ -312,8 +312,8 @@ function chart(pick) {
  */
 function areaMap(pick) {
   if (!hasMap()) return chart(pick);
-  const host = h("div", { className: "gl" }), empty = note(""), key = h("p", { className: "key" });
-  const el = h("div", { className: "map real" }, host, empty, key);
+  const host = h("div", { className: "gl" }), empty = note(""), key = h("p", { className: "key" }), tipEl = h("p", { className: "tip", hidden: true });
+  const el = h("div", { className: "map real" }, host, empty, key, tipEl);
   let gl = null, map = null, ready = false, last = null, framed = "", chosen = null;
   const marks = new Map();
   plainMap(host).then(r => {
@@ -334,7 +334,7 @@ function areaMap(pick) {
     el.setAttribute("aria-label", t.mapLabel);
     key.replaceChildren(h("span", { className: "v" }, t.legendVolunteer), h("span", { className: "s" }, t.legendShelter));
     const vols = o.members.filter(m => m.lat !== undefined), all = [...reports, ...o.shelters, ...vols];
-    text(empty, o.hasArea ? (all.length ? "" : t.quiet(o.hours)) : t.noArea);
+    text(empty, o.hasArea ? "" : t.noArea);
     hide(empty, !empty.textContent);
     if (!ready) return;
     const want = new Map();
@@ -345,7 +345,7 @@ function areaMap(pick) {
     for (const [k, w] of want) {
       let m = marks.get(k);
       if (!m) {
-        const dom = h("div", {}, h("i"), h("b"), h("small"));
+        const dom = h("div", {}, h("i"), h("b"));
         if (w.r) {
           dom.tabIndex = 0;
           dom.setAttribute("role", "button");
@@ -355,12 +355,12 @@ function areaMap(pick) {
         m = new gl.Marker({ element: dom }).setLngLat([+w.p.lng, +w.p.lat]).addTo(map);
         marks.set(k, m);
       } else m.setLngLat([+w.p.lng, +w.p.lat]);
-      const dom = m.getElement(), [, b, small] = dom.children;
+      const dom = m.getElement(), b = dom.children[1];
       dom.firstChild.className = "dm " + w.cls;
       dom.title = w.title;
       if (w.r) dom.setAttribute("aria-label", w.title);
       dom.style.zIndex = w.r ? (w.r.id === sel ? 9 : 3) : 1;
-      text(b, w.label ?? ""); text(small, w.sub ?? "");
+      b.replaceChildren(...(w.label ? [w.label, h("small", {}, w.sub ?? "")] : []));
     }
     const strands = reports.flatMap(r => {
       const v = r.volunteerId && vols.find(m => m.id === r.volunteerId);
@@ -373,13 +373,14 @@ function areaMap(pick) {
       framed = ids;
       const b = new gl.LngLatBounds();
       all.forEach(p => b.extend([+p.lng, +p.lat]));
-      map.fitBounds(b, { padding: 70, maxZoom: 15, duration: 900 });
+      map.fitBounds(b, { padding: 80, maxZoom: 13.5, duration: 900 });
     }
     const r = sel && reports.find(x => x.id === sel);
     if (r && chosen !== sel) map.easeTo({ center: [+r.lng, +r.lat], zoom: Math.max(map.getZoom(), 14), duration: 700 });
     chosen = sel;
   }
-  return { el, put };
+  const tip = s => { text(tipEl, s); hide(tipEl, !s || !empty.hidden); };
+  return { el, put, tip };
 }
 
 /**
@@ -392,10 +393,10 @@ function placePicker(changed) {
     role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "place-list" });
   const list = h("ul", { className: "suggest", id: "place-list", role: "listbox", hidden: true });
   const host = h("div", { className: "pick-map" }), where = note(t.placeNone);
-  const mine = button("link small", t.placeMine, async () => {
+  const mine = button("patch quiet small", t.placeMine, async () => {
     text(where, t.locating);
     const p = await core.placeHere();
-    if (p) put(p.lat, p.lng, null, 17); else text(where, t.locationBlocked);
+    if (p) put(p.lat, p.lng, null, 15); else text(where, t.locationBlocked);
   }, "pin");
   const el = h("div", { className: "picker" }, h("div", { className: "searchbox" }, icon("pin", 20), input, list), hasMap() && host, where, mine);
 
@@ -414,7 +415,7 @@ function placePicker(changed) {
     clearTimeout(timer);
     input.value = p.title;
     show([]);
-    put(p.lat, p.lng, p.label, 17);
+    put(p.lat, p.lng, p.label, 15);
   };
   input.addEventListener("input", () => {
     clearTimeout(timer);
@@ -449,7 +450,7 @@ function placePicker(changed) {
       pin = new gl.Marker({ element: dom, draggable: true, anchor: "bottom" }).setLngLat([lng, lat]).addTo(map);
       pin.on("dragend", () => { const p = pin.getLngLat(); put(p.lat, p.lng); });
     }
-    if (map && zoom) map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), duration: 800 });
+    if (map && zoom) map.easeTo({ center: [lng, lat], zoom, duration: 800 });
     if (label) return text(where, t.placeAt(label));
     text(where, t.placeAtPin);
     const mine = ++naming;
@@ -462,7 +463,7 @@ function placePicker(changed) {
     open() {
       if (map || !hasMap()) return;
       const near = S.org?.shelters?.[0] ?? S.place;
-      plainMap(host, near ? { center: [+near.lng, +near.lat], zoom: 13 } : {}).then(r => {
+      plainMap(host, near ? { center: [+near.lng, +near.lat], zoom: 12.5 } : {}).then(r => {
         if (!r) return;
         ({ gl, map } = r);
         map.on("click", e => put(e.lngLat.lat, e.lngLat.lng));
@@ -860,7 +861,7 @@ const screens = {
     const form = h("div", { className: "stack card", hidden: true }, field(t.shelterName, shelterName),
       h("div", { className: "where" }, h("p", { className: "strong" }, t.placeTitle), place.el),
       h("div", { className: "row between" }, h("p", { className: "strong" }, t.bedsFree), step), field(t.shelterPhone, shelterPhone), addNow);
-    const openForm = () => { form.hidden = false; open.hidden = true; place.open(); shelterName.focus(); };
+    const openForm = () => { form.hidden = false; open.hidden = true; place.open(); shelterName.focus({ preventScroll: true }); };
     const open = quiet(t.addShelter, openForm, "plus");
     sheltersBox.append(places, noPlaces, open, form);
     const shelter = s => {
@@ -914,6 +915,7 @@ const screens = {
     function paint() {
       const o = S.org;
       if (!o) return;
+      if (dash.dataset.sec !== sec) dash.closest(".top")?.scrollTo(0, 0);
       dash.dataset.sec = sec;
       text(name, o.name);
       for (const [k, b] of Object.entries(secs)) b.setAttribute("aria-current", k === sec ? "page" : "false");
@@ -931,6 +933,9 @@ const screens = {
       const shown = o.reports.filter(r => !off.has(bucket(r))), picked = o.reports.find(r => r.id === sel);
       if (!picked) sel = null;
       map.put(o, shown, sel);
+      const quiet = !picked && !shown.length;
+      dash.classList.toggle("quiet", quiet);
+      map.tip(quiet ? (o.checked === false ? t.reportsAfterCheck : o.hasArea ? t.quiet(o.hours) : "") : "");
       const f = JSON.stringify(picked ? [sel, picked] : [shown, o.hasArea, Math.floor(Date.now() / 60000)]);
       if (f !== feedSeen) {
         const keep = feed.scrollTop;
