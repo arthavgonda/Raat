@@ -361,8 +361,6 @@ export function welcome(tab) {
   openTab(tab);
   if (tab === "report") locate();
 }
-/** Chose a language on the first screen, so the introduction can skip its own welcome. */
-export const chose = () => saved("welcomed") === "1";
 
 export function openTab(tab) {
   save("tab", tab);

@@ -3,6 +3,7 @@ package com.example.raat.ui
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RawRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,6 +40,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,8 +66,6 @@ import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieAnimatable
 import com.airbnb.lottie.compose.rememberLottieComposition
-import com.example.raat.Lang
-import com.example.raat.LocalLang
 import com.example.raat.LocalStrings
 import com.example.raat.ONBOARDING_VERSION
 import com.example.raat.R
@@ -139,80 +140,99 @@ fun Lottie(@RawRes res: Int, size: Dp, modifier: Modifier = Modifier, intro: Str
     Box(modifier.size(size).clearAndSetSemantics {}) { LottieAnimation(composition, { anim.progress }, Modifier.fillMaxSize()) }
 }
 
+/** The volunteer introduction, always these four steps, so the count never changes under them. */
+private val STEPS = listOf("DETAILS", Need.TRAVEL.name, Need.PERMISSIONS.name, Need.HOW.name)
+
 /**
- * The volunteer introduction: welcome and language, details, then only what is still missing
- * (how they travel, permissions, how a request works). Joining happens on the details page, so a
- * wrong code is caught there; if the app closes after it, the pop-up asks for the rest.
+ * The volunteer introduction: details, how they travel, permissions, how a request works. Joining
+ * happens on the details page, so a wrong code is caught there; if the app closes after it, the
+ * pop-up asks for the rest. Back goes one step back; on the first step it leaves for reporting.
  */
 @Composable
 fun SetupScreen(
-    s: State, perms: Perms, busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions, setLang: (Lang) -> Unit,
+    s: State, perms: Perms, busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions, exit: () -> Unit,
 ) {
+    val str = LocalStrings.current
     val joined = s.joined
-    // Someone who came from the first screen has chosen the language already.
-    var page by rememberSaveable { mutableIntStateOf(if (s.onboarded > 0 || s.welcomed) 1 else 0) }
-    // Fixed when they join, so a page doesn't vanish while it is being answered.
-    val after = rememberSaveable(joined) { if (joined) needs(s, perms).joinToString(",") else "" }
-    val pages = listOf("WELCOME", "DETAILS") + after.split(",").filter { it.isNotEmpty() }
-    val total = if (joined) pages.size else 2 + needs(s, perms).size
-    LaunchedEffect(joined) { if (joined && page < 2) page = 2 }
-    LaunchedEffect(joined, page) { if (joined && page >= pages.size) go.finishSetup() }
-    val next: () -> Unit = { page++ }
-    AnimatedContent(
-        page.coerceAtMost(pages.size - 1), label = "setup",
-        transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(tween(320)) { it / 5 * dir } + fadeIn(tween(240, 80))) togetherWith
-                (slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(120)))
-        },
-    ) { at ->
-        val dots: @Composable () -> Unit = { Dots(at, total) }
-        when (pages[at]) {
-            "WELCOME" -> Welcome(dots, setLang) { page = 1 }
-            "DETAILS" -> JoinScreen(busy, badInvite, badPhone, go, dots)
-            Need.TRAVEL.name -> Page(bottom = { MainButton(LocalStrings.current.obNext, next, enabled = s.travel.isNotEmpty() && !busy) }) {
-                Lottie(R.raw.coming, 160.dp, Modifier.align(Alignment.CenterHorizontally))
-                dots()
-                TravelPart(s.travel, busy, go::setTravel, big = true)
-            }
-            Need.PERMISSIONS.name -> Page(bottom = { MainButton(LocalStrings.current.obNext, next) }) {
-                Lottie(R.raw.permissions, 160.dp, Modifier.align(Alignment.CenterHorizontally))
-                dots()
-                PermissionsPart(perms, onlyMissing = false, go, big = true)
-            }
-            else -> Page(bottom = { MainButton(LocalStrings.current.obFinish, next) }) {
-                Lottie(R.raw.searching, 160.dp, Modifier.align(Alignment.CenterHorizontally))
-                dots()
-                HowPart(big = true)
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    // Asked on this visit: the main button moves on to the next permission, then to Next.
+    var askedLocation by rememberSaveable { mutableStateOf(false) }
+    var askedNotify by rememberSaveable { mutableStateOf(false) }
+    // On joining, the first step that still needs an answer.
+    LaunchedEffect(joined) {
+        if (joined && page == 0) page = when {
+            s.travel.isEmpty() -> 1
+            !perms.location || !perms.notify -> 2
+            else -> 3
+        }
+    }
+    LaunchedEffect(page) { if (page >= STEPS.size) go.finishSetup() }
+    BackHandler(page in 1 until STEPS.size) { page-- }
+    val at = page.coerceAtMost(STEPS.lastIndex)
+    // Each step keeps what was typed or picked when they come back to it.
+    val kept = rememberSaveableStateHolder()
+    Column(Modifier.fillMaxSize()) {
+        StepBar(at, STEPS.size) { if (page == 0) exit() else page-- }
+        AnimatedContent(
+            at, Modifier.weight(1f), label = "setup",
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(320)) { it / 5 * dir } + fadeIn(tween(240, 80))) togetherWith
+                    (slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(120)))
+            },
+        ) { step ->
+            kept.SaveableStateProvider(step) {
+                when (STEPS[step]) {
+                    // Already joined and back here to fix something: joining again updates it.
+                    "DETAILS" -> JoinScreen(busy, badInvite, badPhone, go) { n, c, b, p -> go.join(n, c, b, p); if (joined) page = 1 }
+                    Need.TRAVEL.name -> Page(bottom = { MainButton(str.obNext, { page++ }, enabled = s.travel.isNotEmpty() && !busy) }) {
+                        Lottie(R.raw.coming, 160.dp, Modifier.align(Alignment.CenterHorizontally))
+                        TravelPart(s.travel, busy, go::setTravel, big = true)
+                    }
+                    Need.PERMISSIONS.name -> {
+                        val ask = when {
+                            !perms.location && !askedLocation -> "location"
+                            !perms.notify && !askedNotify -> "notify"
+                            else -> null
+                        }
+                        Page(bottom = {
+                            if (ask == null) MainButton(str.obNext, { page++ })
+                            else {
+                                MainButton(str.permAllow, {
+                                    if (ask == "location") { askedLocation = true; go.allowLocation() } else { askedNotify = true; go.allowNotify() }
+                                })
+                                LinkButton(str.notNow, { page++ }, Modifier.align(Alignment.CenterHorizontally))
+                            }
+                        }) {
+                            Lottie(R.raw.permissions, 160.dp, Modifier.align(Alignment.CenterHorizontally))
+                            PermissionsPart(perms, onlyMissing = false, go, big = true)
+                        }
+                    }
+                    else -> Page(bottom = { MainButton(str.obFinish, { page++ }) }) {
+                        Lottie(R.raw.searching, 160.dp, Modifier.align(Alignment.CenterHorizontally))
+                        HowPart(big = true)
+                    }
+                }
             }
         }
     }
 }
 
+/** Back, and where in the introduction they are: one stitch per step. */
 @Composable
-private fun Welcome(dots: @Composable () -> Unit, setLang: (Lang) -> Unit, start: () -> Unit) {
-    val s = LocalStrings.current
-    Page(bottom = { MainButton(s.obStart, start) }) {
-        Lottie(R.raw.welcome, 220.dp, Modifier.align(Alignment.CenterHorizontally), intro = "intro", loop = "loop")
-        dots()
-        Rising(s.obWelcome, MaterialTheme.typography.displaySmall)
-        Text(s.obWelcomeBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(s.obLanguage, color = Lichen, style = MaterialTheme.typography.labelLarge)
-        val lang = LocalLang.current
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            Choice("हिंदी", lang == Lang.HI, Modifier.weight(1f)) { setLang(Lang.HI) }
-            Choice("English", lang == Lang.EN, Modifier.weight(1f)) { setLang(Lang.EN) }
-        }
+private fun StepBar(at: Int, total: Int, back: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        RoundButton(Glyph.Back, LocalStrings.current.back, true, back)
+        Dots(at, total, Modifier.weight(1f))
     }
 }
 
 /**
- * The first time the app opens: what Raat is, the language, and which way in. Reporting is the
- * bigger button and one tap away, so someone with an emergency is not held up.
+ * The first time the app opens: what Raat is, and which way in. Reporting is the bigger button
+ * and one tap away, so someone with an emergency is not held up. The language is in the top bar.
  */
 @Composable
-fun FirstScreen(setLang: (Lang) -> Unit, report: () -> Unit, volunteer: () -> Unit, call112: () -> Unit) {
+fun FirstScreen(report: () -> Unit, volunteer: () -> Unit, call112: () -> Unit) {
     val s = LocalStrings.current
     Page(bottom = {
         MainButton(s.firstReport, report)
@@ -222,22 +242,17 @@ fun FirstScreen(setLang: (Lang) -> Unit, report: () -> Unit, volunteer: () -> Un
         Lottie(R.raw.welcome, 200.dp, Modifier.align(Alignment.CenterHorizontally), intro = "intro", loop = "loop")
         Rising(s.firstTitle, MaterialTheme.typography.displaySmall)
         Text(s.firstBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(s.obLanguage, color = Lichen, style = MaterialTheme.typography.labelLarge)
-        val lang = LocalLang.current
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            Choice("हिंदी", lang == Lang.HI, Modifier.weight(1f)) { setLang(Lang.HI) }
-            Choice("English", lang == Lang.EN, Modifier.weight(1f)) { setLang(Lang.EN) }
-        }
     }
 }
 
-/** Where in the introduction they are: one stitch per step. */
 @Composable
-private fun Dots(at: Int, total: Int) {
+private fun Dots(at: Int, total: Int, modifier: Modifier = Modifier) {
     val label = LocalStrings.current.obStep(at + 1, total)
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = label }, Arrangement.spacedBy(6.dp)) {
-        repeat(total) { Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (it <= at) Rani else Seam)) }
+    Row(modifier.padding(vertical = 6.dp).semantics { contentDescription = label }, Arrangement.spacedBy(6.dp)) {
+        repeat(total) {
+            val fill by animateColorAsState(if (it <= at) Rani else Seam, tween(280), label = "step")
+            Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(fill))
+        }
     }
 }
 
@@ -277,12 +292,13 @@ private fun ColumnScope.PermissionsPart(perms: Perms, onlyMissing: Boolean, go: 
         Rising(s.permsTitle, MaterialTheme.typography.displaySmall)
         Text(s.permsBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
     }
-    if (!onlyMissing || !perms.location) PermissionRow(Glyph.Pin, s.permLocation, s.permLocationWhy, perms.location, go::allowLocation)
-    if (!onlyMissing || !perms.notify) PermissionRow(Bell, s.permNotify, s.permNotifyWhy, perms.notify, go::allowNotify)
+    // In the introduction the page's own button asks; in the pop-up each row has its own.
+    if (!onlyMissing || !perms.location) PermissionRow(Glyph.Pin, s.permLocation, s.permLocationWhy, perms.location, go::allowLocation.takeIf { !big })
+    if (!onlyMissing || !perms.notify) PermissionRow(Bell, s.permNotify, s.permNotifyWhy, perms.notify, go::allowNotify.takeIf { !big })
 }
 
 @Composable
-private fun PermissionRow(icon: ImageVector, title: String, why: String, on: Boolean, allow: () -> Unit) {
+private fun PermissionRow(icon: ImageVector, title: String, why: String, on: Boolean, allow: (() -> Unit)?) {
     val s = LocalStrings.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Fir).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
@@ -296,7 +312,7 @@ private fun PermissionRow(icon: ImageVector, title: String, why: String, on: Boo
         if (on) Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             Icon(Check, null, Modifier.size(20.dp), Lichen)
             Text(s.permOn, color = Lichen, style = MaterialTheme.typography.labelLarge)
-        } else {
+        } else if (allow != null) {
             val source = remember { MutableInteractionSource() }
             Box(
                 Modifier.squash(source).clip(RoundedCornerShape(14.dp)).background(Rani)

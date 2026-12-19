@@ -51,7 +51,7 @@ class Strings(
     val permsTitle: String, val permsBody: String, val permLocation: String, val permLocationWhy: String,
     val permNotify: String, val permNotifyWhy: String, val permAllow: String, val permOn: String,
     val howTitle: String, val howSteps: List<String>, val obFinish: String,
-    val upTitle: String, val upBody: String, val upLater: String,
+    val upTitle: String, val upBody: String, val upLater: String, val back: String, val notNow: String,
     val firstTitle: String, val firstBody: String, val firstReport: String, val firstVolunteer: String,
 )
 
@@ -178,7 +178,7 @@ val English = Strings(
     firstTitle = "Help someone out in the cold",
     firstBody = "Tell Raat where they are. A volunteer nearby brings a blanket, or takes them to a shelter.",
     firstReport = "Someone needs help now", firstVolunteer = "Volunteer with Raat",
-    upTitle = "New in this version", upBody = "Raat needs this before your next request.", upLater = "Later",
+    upTitle = "New in this version", upBody = "Raat needs this before your next request.", upLater = "Later", back = "Back", notNow = "Not now",
     chOffers = "Requests for help", chUpdates = "Your report", chWatching = "Running quietly",
 )
 
@@ -302,7 +302,7 @@ val Hindi = Strings(
     firstTitle = "ठंड में बाहर किसी की मदद करें",
     firstBody = "बताइए वे कहाँ हैं। पास का कोई स्वयंसेवक कंबल लाएगा, या उन्हें आश्रय तक ले जाएगा।",
     firstReport = "किसी को अभी मदद चाहिए", firstVolunteer = "रात के स्वयंसेवक बनें",
-    upTitle = "इस नए वर्ज़न में", upBody = "अगले अनुरोध से पहले रात को यह चाहिए।", upLater = "बाद में",
+    upTitle = "इस नए वर्ज़न में", upBody = "अगले अनुरोध से पहले रात को यह चाहिए।", upLater = "बाद में", back = "पीछे", notNow = "अभी नहीं",
     chOffers = "मदद के अनुरोध", chUpdates = "आपकी सूचना", chWatching = "चुपचाप चल रहा है",
 )
 

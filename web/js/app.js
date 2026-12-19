@@ -28,6 +28,7 @@ const ICONS = {
   call: "M6.62 10.79a15.1 15.1 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1A17 17 0 0 1 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
   pin: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.500a2.500 2.500 0 0 1 0 5z",
   plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z", minus: "M19 13H5v-2h14z", play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z",
+  back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z",
   route: "M12 2 4.500 20.290l.71.71L12 18l6.790 3 .71-.71z",
   walk: "M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7",
   cycle: "M15.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM5 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5zm5.8-10 2.4-2.4.8.8c1.3 1.3 3 2.1 5.1 2.1V9c-1.5 0-2.7-.6-3.6-1.5l-1.9-1.9c-.5-.4-1-.6-1.6-.6s-1.1.2-1.4.6L7.8 8.4c-.4.4-.6.9-.6 1.4 0 .6.2 1.1.6 1.4L11 14v5h2v-6.2l-2.2-2.3zM19 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5z",
@@ -355,16 +356,22 @@ const screens = {
     };
   },
 
-  join() {
-    let count = 1;
+  join(again) {
+    let count = joinDraft.count;
     // From an NGO's join link the code is already known, and that NGO will want to phone them.
     const linked = !!S.joinCode, org = S.joinOrg;
     const ready = () => { submit.disabled = S.busy || !name.value.trim() || !code.value.trim() || (linked && !phone.value.trim()); };
-    const name = h("input", { maxLength: 40, autocomplete: "given-name", oninput: ready });
-    const code = h("input", { maxLength: 40, autocomplete: "off", autocapitalize: "characters", spellcheck: false, className: "code", oninput: ready, value: S.joinCode });
-    const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: ready });
-    const help = note(t.inviteHelp), phoneHelp = note(t.phoneHelp), step = blankets(() => count, n => { count = n; step.update(false); });
-    const submit = main(t.join, () => core.join(name.value, code.value, count, phone.value));
+    const keep = () => { Object.assign(joinDraft, { name: name.value, code: code.value, phone: phone.value, count }); ready(); };
+    const name = h("input", { maxLength: 40, autocomplete: "given-name", oninput: keep, value: joinDraft.name });
+    const code = h("input", { maxLength: 40, autocomplete: "off", autocapitalize: "characters", spellcheck: false, className: "code", oninput: keep, value: S.joinCode || joinDraft.code });
+    const phone = h("input", { type: "tel", maxLength: 16, autocomplete: "tel", inputMode: "tel", oninput: keep, value: joinDraft.phone });
+    const help = note(t.inviteHelp), phoneHelp = note(t.phoneHelp), step = blankets(() => count, n => { count = n; keep(); step.update(false); });
+    const submit = main(t.join, async () => {
+      // Already joined and back here to fix something: joining again updates it, then on to the next step.
+      const before = core.joined();
+      await core.join(name.value, code.value, count, phone.value);
+      if (before && !S.notice) again?.();
+    });
     return {
       top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"), field(t.yourName, name),
         !linked && field(t.inviteCode, code, help), field(t.yourPhone, phone, phoneHelp),
@@ -385,45 +392,48 @@ const screens = {
     return { top: [lottie("waiting", 170), rising(t.pendingTitle(S.pending)), body(t.pendingBody, "soft"), note(t.pendingLeave)], bottom: [link(t.otherCode, core.otherCode)] };
   },
 
-  /**
-   * The volunteer introduction: welcome and language, details, then only what is still missing. Joining
-   * happens on the details page, so a wrong code is caught there; if the page closes after it, the pop-up asks the rest.
-   */
-  /** The first time Raat opens here: what it is, the language, and which way in. Reporting is the bigger button. */
+  /** The first time Raat opens here: what it is, and which way in. Reporting is the bigger button; the language is in the top bar. */
   first() {
-    const langs = [["hi", "हिंदी"], ["en", "English"]].map(([l, label]) => Object.assign(choice(label, () => core.setLang(l)), { l }));
     return {
-      top: [lottie("welcome", short() ? 150 : 200, { intro: "intro", loop: "loop" }), rising(t.firstTitle), body(t.firstBody, "soft"),
-        h("p", { className: "note strong" }, t.obLanguage), h("div", { className: "choices" }, langs)],
+      top: [lottie("welcome", short() ? 150 : 200, { intro: "intro", loop: "loop" }), rising(t.firstTitle), body(t.firstBody, "soft")],
       bottom: [main(t.firstReport, () => core.welcome("report")), quiet(t.firstVolunteer, () => core.welcome("volunteer")), emergencyBar()],
-      update() { langs.forEach(b => b.setAttribute("aria-pressed", String(S.lang === b.l))); },
     };
   },
 
+  /**
+   * The volunteer introduction, always the same four steps: details, how they travel, permissions, how a
+   * request works. Joining happens on the details page, so a wrong code is caught there; if the page closes
+   * after it, the pop-up asks the rest. Back goes one step back; on the first step it leaves for reporting.
+   */
   setup() {
-    const page = setupPages()[setupAt], dots = setupDots(), next = () => { setupAt++; draw(); };
-    if (page === "welcome") {
-      const langs = [["hi", "हिंदी"], ["en", "English"]].map(([l, label]) => Object.assign(choice(label, () => core.setLang(l)), { l }));
-      return {
-        top: [lottie("welcome", 220, { intro: "intro", loop: "loop" }), dots, rising(t.obWelcome), body(t.obWelcomeBody, "soft"),
-          h("p", { className: "note strong" }, t.obLanguage), h("div", { className: "choices" }, langs)],
-        bottom: [main(t.obStart, () => { setupAt = 1; draw(); })],
-        update() { langs.forEach(b => b.setAttribute("aria-pressed", String(S.lang === b.l))); },
-      };
-    }
+    const page = setupPages()[setupAt], bar = stepBar(), next = () => { setupAt++; draw(); };
     if (page === "details") {
-      const s = screens.join();
-      return { ...s, top: [dots, ...s.top] };
+      const s = screens.join(() => { setupAt = 1; draw(); });
+      return { ...s, top: [bar, ...s.top] };
     }
     if (page === "travel") {
       const part = travelPart(true), go = main(t.obNext, next);
-      return { top: [lottie("coming", 160), dots, part.el], bottom: [go], update() { part.update(); go.disabled = !S.travel || S.busy; } };
+      return { top: [bar, lottie("coming", 160), part.el], bottom: [go], update() { part.update(); go.disabled = !S.travel || S.busy; } };
     }
     if (page === "permissions") {
-      const part = permsPart(false, true);
-      return { top: [lottie("permissions", 160), dots, part.el], bottom: [main(t.obNext, next)], update: part.update };
+      // One button asks for each permission still to give, in turn, then moves on.
+      const part = permsPart(false, true, false);
+      const want = () => ["location", "notify"].find(k => S.perms[k] === "ask" && !asked.has(k));
+      const go = main(t.permAllow, () => {
+        const k = want();
+        if (!k) return next();
+        asked.add(k);
+        k === "location" ? core.allowLocation() : core.allowNotify();
+        open.update();
+      });
+      const skip = link(t.notNow, next);
+      return { top: [bar, lottie("permissions", 160), part.el], bottom: [go, skip], update() {
+        part.update();
+        text(go.lastChild, want() ? t.permAllow : t.obNext);
+        hide(skip, !want());
+      } };
     }
-    return { top: [lottie("searching", 160), dots, howPart(true)], bottom: [main(t.obFinish, next)] };
+    return { top: [bar, lottie("searching", 160), howPart(true)], bottom: [main(t.obFinish, next)] };
   },
 
   /** The NGO's coordinator: tonight in their area, who may volunteer, and how many beds are free. */
@@ -710,20 +720,28 @@ function timeline() {
 
 // -------------------------------------------------------- introduction ---
 
-let setupAt = null, setupAfter = null, putOff = false, sheet = null;
+const STEPS = ["details", "travel", "permissions", "how"];
+let setupAt = null, setupJoined = false, putOff = false, sheet = null;
+// Asked on this visit, so the permissions button moves on to the next one. What was typed on the details page.
+const asked = new Set(), joinDraft = { name: "", code: "", phone: "", count: 1 };
 
-/** The pages of the introduction. Those after joining are only what was missing then, fixed so none vanishes mid-answer. */
+/** The steps of the introduction. On joining it opens at the first step that still needs an answer. */
 function setupPages() {
-  setupAfter = core.joined() ? setupAfter ?? core.needs() : null;
-  setupAt ??= S.onboarded > 0 || core.chose() ? 1 : 0;
-  if (core.joined() && setupAt < 2) setupAt = 2;
-  return ["welcome", "details", ...setupAfter ?? []];
+  setupAt ??= 0;
+  if (core.joined() && !setupJoined) {
+    setupJoined = true;
+    const n = core.needs();
+    if (setupAt === 0) setupAt = n.includes("travel") ? 1 : n.includes("permissions") ? 2 : 3;
+  }
+  return STEPS;
 }
 
-function setupDots() {
-  const n = core.joined() ? setupPages().length : 2 + core.needs().length;
-  return h("div", { className: "dots", role: "img", "aria-label": t.obStep(setupAt + 1, n) },
-    Array.from({ length: n }, (_, i) => h("i", { className: i <= setupAt ? "on" : "" })));
+/** Back, and where in the introduction they are: one stitch per step. */
+function stepBar() {
+  const back = h("button", { className: "round", type: "button", "aria-label": t.back,
+    onclick: () => { if (setupAt === 0) return core.openTab("report"); setupAt--; draw(); } }, icon("back", 24));
+  return h("div", { className: "stepbar" }, back, h("div", { className: "dots", role: "img", "aria-label": t.obStep(setupAt + 1, STEPS.length) },
+    STEPS.map((_, i) => h("i", { className: i <= setupAt ? "on" : "" }))));
 }
 
 function choice(label, onclick, ico) {
@@ -743,14 +761,15 @@ function travelPart(big) {
   } };
 }
 
-function permsPart(onlyMissing, big) {
+/** buttons: each row has its own Allow, as in the pop-up; the introduction's page has one button instead. */
+function permsPart(onlyMissing, big, buttons = true) {
   const row = (key, ico, title, why, allow) => {
     const state = h("span", { className: "state" }), ask = h("button", { type: "button", className: "allow", onclick: allow }, t.permAllow);
     const el = h("div", { className: "perm" }, icon(ico, 26), h("div", { className: "what" }, h("b", {}, title), note(why), state), ask);
     return { el, key, update() {
       const now = S.perms[key];
       el.hidden = now === "none" || (onlyMissing && now === "on");
-      hide(ask, now !== "ask");
+      hide(ask, !buttons || now !== "ask");
       text(state, now === "on" ? "✓ " + t.permOn : now === "off" ? t.permOff : "");
       state.classList.toggle("warn", now === "off");
     } };
@@ -852,12 +871,12 @@ function draw() {
   t = words[S.lang];
   if (S.duty.job?.status !== "ARRIVED") beds = false;
   const here = where(), j = S.duty.job, o = S.duty.offer;
-  if (here !== "setup" && !S.setup) setupAt = setupAfter = null;
+  if (here !== "setup" && !S.setup) { setupAt = null; setupJoined = false; asked.clear(); }
   if (here === "setup" && setupAt >= setupPages().length) {
-    setupAt = setupAfter = null;
+    setupAt = null; setupJoined = false; asked.clear();
     return core.finishSetup();
   }
-  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, setupAfter, S.joinCode, S.joinOrg], here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
+  const key = [here, S.lang, S.coordinator, here === "setup" && [setupAt, S.joinCode, S.joinOrg], here === "pending" && S.pending, here === "duty" && [S.duty.onDuty, S.memberOrg], here === "offer" && o.id, here === "failed" && S.draft.why, short(), stage.wide,
     here === "job" && [j.id, j.status, j.shelter?.name, j.reports], here === "emergency" && S.report.id].join("|");
   const look = scene(here);
   stage.show(look);

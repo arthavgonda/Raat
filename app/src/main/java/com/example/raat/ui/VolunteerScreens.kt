@@ -81,16 +81,18 @@ interface VolunteerActions {
 }
 
 @Composable
-fun JoinScreen(busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions, dots: @Composable () -> Unit = {}) {
+fun JoinScreen(
+    busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions,
+    join: (name: String, code: String, blankets: Int, phone: String) -> Unit = go::join,
+) {
     val s = LocalStrings.current
     var name by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var blankets by rememberSaveable { mutableIntStateOf(1) }
     Page(bottom = {
-        MainButton(s.join, { go.join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && code.isNotBlank())
+        MainButton(s.join, { join(name, code, blankets, phone) }, enabled = !busy && name.isNotBlank() && code.isNotBlank())
     }) {
-        dots()
         Rising(s.joinTitle, MaterialTheme.typography.displaySmall)
         Text(s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
@@ -149,7 +151,7 @@ private fun Stepper(n: Int, range: IntRange, onChange: (Int) -> Unit) =
     }
 
 @Composable
-private fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
         Modifier.squash(source).size(52.dp).clip(CircleShape).background(Fir)

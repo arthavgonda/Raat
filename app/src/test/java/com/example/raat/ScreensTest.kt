@@ -53,7 +53,6 @@ class ScreensTest {
         "05-coming" to (State(report = report.copy(status = "CLAIMED", volunteerName = "Imran", etaMin = 8, claimedAt = t0 + 60, timeline = steps("RECEIVED", "LOOKING", "OFFERED", "NO_REPLY", "OFFERED", "ACCEPTED:Imran"))) to false),
         "06-resolved" to (State(report = report.copy(status = "RESOLVED", outcome = "SHELTER", merged = true, timeline = steps("RECEIVED", "JOINED", "OFFERED", "ACCEPTED:Imran", "ARRIVED:Imran", "RESOLVED"))) to false),
         "07-emergency" to (State(report = report.copy(status = "EMERGENCY", emergency = true, timeline = steps("RECEIVED", "EMERGENCY"))) to false),
-        "08-welcome" to (State() to true),
         "09-off-duty" to (State(isVolunteer = true, duty = Duty(false, 2, "Imran")) to true),
         "10-on-duty" to (vol to true),
         "11-offer" to (vol.copy(duty = vol.duty.copy(offer = offer)) to true),
@@ -69,12 +68,13 @@ class ScreensTest {
         "20-travel" to (State(pending = "Goonj Dehradun", setup = true, known = true, travel = "") to true),
         "21-popup-travel" to (State(isVolunteer = true, known = true, onboarded = 2, duty = Duty(false, 2, "Imran")) to true),
         "22-permissions" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
+        "22-permissions-half" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
         "23-set" to (State(isVolunteer = true, known = true, onboarded = 2, travel = "cycle", duty = Duty(false, 2, "Imran")) to true),
         "24-how" to (State(isVolunteer = true, setup = true, travel = "cycle") to true),
     )
 
     /** What the phone allows, where it matters to the screen. */
-    private val perms = mapOf("19-popup" to Perms(notify = false), "22-permissions" to Perms(location = false, notify = false))
+    private val perms = mapOf("19-popup" to Perms(notify = false), "22-permissions" to Perms(location = false, notify = false), "22-permissions-half" to Perms(notify = false))
 
     private fun draw(folder: String, lang: Lang, calm: Boolean = false) {
         val out = File("build/screens/$folder").apply { mkdirs() }

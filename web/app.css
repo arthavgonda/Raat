@@ -267,6 +267,8 @@ noscript { position: fixed; inset: auto 0 0; z-index: 3; padding: 24px; backgrou
 .anim { align-self: center; flex-shrink: 0; }
 .anim svg { display: block; }
 .dots { display: flex; gap: 6px; padding: 6px 0; }
+.stepbar { display: flex; align-items: center; gap: 14px; }
+.stepbar .dots { flex: 1; }
 .dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--seam); }
 .dots i.on { background: var(--rani); }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

@@ -63,29 +63,31 @@ Volunteers see where vulnerable people sleep, so nobody gets in on their own:
 
 ### The first screen and the volunteer introduction
 
-The first time Raat opens (in the app, or in a browser that has not used it) it says what Raat is, asks the
-language, and offers two ways in: "Someone needs help now", the bigger button, straight to reporting, and
-"Volunteer with Raat". Reporters pay one tap, once. People who used Raat before, or open a join or coordinator
-link, skip it. Android asks for location after this choice, not over it.
+The first time Raat opens (in the app, or in a browser that has not used it) it says what Raat is and offers
+two ways in: "Someone needs help now", the bigger button, straight to reporting, and "Volunteer with Raat". The
+language switch is in the top bar. Reporters pay one tap, once. People who used Raat before, or open a join or
+coordinator link, skip it. Android asks for location after this choice, not over it.
 
-Volunteering the first time opens five short pages, in the app and on the web:
+Volunteering the first time opens four steps, in the app and on the web. Every step has a back arrow and the
+same four-part bar at the top; back on the first step leaves for reporting.
 
-1. Welcome, and the language.
-2. Name, phone and code. This is where they join, so a wrong code is caught straight away.
-3. How they get around: on foot, cycle, scooter or motorbike, or car. Saved on the server, where it sets how far
+1. Name, phone and code. This is where they join, so a wrong code is caught straight away. Coming back here
+   after joining keeps what was typed, and joining again updates it.
+2. How they get around: on foot, cycle, scooter or motorbike, or car. Saved on the server, where it sets how far
    away they are asked (2, 5, 15 and 15 km) and the arrival time they are given.
-4. Location and notifications, each with its reason. Skipped if both are already allowed.
-5. How a request works: up to three asked at once, the first yes goes, saying no is fine, call 112 first if
+3. Location and notifications, each with its reason. One button asks for each in turn, rows already allowed show
+   a tick, and "Not now" moves on.
+4. How a request works: up to three asked at once, the first yes goes, saying no is fine, call 112 first if
    someone isn't breathing.
 
 **After an update.** Volunteers who joined on an older version don't go through it again. Each time the app
-opens it checks what is missing, and a pop-up over the duty screen asks only that. Pages 3 to 5 count; a refused
+opens it checks what is missing, and a pop-up over the duty screen asks only that. Steps 2 to 4 count; a refused
 permission or "how it works" is asked once per version, and how they travel is asked until it is answered.
 When you add a question, add it to `needs()` in `ui/Onboarding.kt` and `web/js/core.js`, and raise
 `ONBOARDING_VERSION` in `Repo.kt` and `core.js`. To see the whole introduction again on a phone, clear the app's data.
 
 The pictures are Lottie animations drawn in code (`design/lottie/make.py`). The web loads the player and each
-picture only on volunteer screens, so reporters never download them. With animations turned off on the phone or
+picture only on the first screen and volunteer screens, so reporting itself never waits for them. With animations turned off on the phone or
 in the browser, each shows one still frame.
 
 ## Who sees what

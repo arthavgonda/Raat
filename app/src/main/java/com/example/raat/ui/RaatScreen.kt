@@ -161,8 +161,8 @@ fun RaatScreen(
                         At.OFFER -> s.duty.offer?.let { OfferScreen(it, s.busy, go) }
                         At.LISTEN -> (s.draft as? Draft.Recording)?.let { ListeningScreen(it, go) }
                         At.SEND -> SendingScreen()
-                        At.FIRST -> FirstScreen(go::setLang, { setVolunteering(false); go.welcomed(false) }, { setVolunteering(true); go.welcomed(true) }, go::call112)
-                        At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go, go::setLang)
+                        At.FIRST -> FirstScreen({ setVolunteering(false); go.welcomed(false) }, { setVolunteering(true); go.welcomed(true) }, go::call112)
+                        At.SETUP -> SetupScreen(s, perms, s.busy, s.notice == Notice.BAD_INVITE, s.notice == Notice.BAD_PHONE, go) { setVolunteering(false) }
                         At.PENDING -> PendingScreen(s.pending, go)
                         At.JOB -> s.duty.job?.let { JobScreen(it, s.busy, playing, go) }
                         At.DUTY -> DutyScreen(s.duty, s.busy, go, s.memberOrg)
