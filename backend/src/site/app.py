@@ -10,8 +10,12 @@ GZIPPED = {"lottie.js"} | {n for n in FILES if n.endswith(".json")}  # stored co
 
 
 def handler(evt, _ctx=None):
+    if evt.get("rawPath") == "/.well-known/assetlinks.json":
+        # Android checks this before opening the site's links in the Raat app.
+        return {"statusCode": 200, "headers": {"content-type": "application/json", "cache-control": "public, max-age=3600"},
+                "body": FILES["assetlinks"].decode()}
     name = (evt.get("pathParameters") or {}).get("file", "index.html")
-    if name not in FILES or name == "etag":
+    if name not in FILES or name in ("etag", "assetlinks"):
         return {"statusCode": 404, "body": ""}
     headers = {"content-type": TYPES[name.rsplit(".", 1)[-1]], "x-content-type-options": "nosniff",
                "x-frame-options": "DENY",

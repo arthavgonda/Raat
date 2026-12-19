@@ -668,8 +668,13 @@ const screens = {
     // Volunteers: the join link, who is waiting, who is in.
     const code = h("p", { className: "mid pink code" }), url = note(""), waiting = h("ul", { className: "people" }), joined = h("ul", { className: "people" });
     const none = [note(t.nobodyWaiting), note(t.noVolunteers)];
+    // Sharing it, then what happens: the steps from the link to a volunteer on duty.
+    const whatsapp = h("a", { className: "patch quiet small", target: "_blank", rel: "noopener" }, t.sendWhatsapp);
+    const next = h("ol", { className: "checklist next" }, t.joinNext.map(line => h("li", {}, line)));
     peopleBox.append(h("div", { className: "card" }, note(t.joinLinkNote), code, url,
-      h("div", { className: "row between" }, button("patch main small", t.shareLink, () => core.shareLink(t), "share"), sure(t.newCode, core.newJoinCode))),
+      h("div", { className: "row wrap" }, button("patch main small", t.shareLink, () => core.shareLink(t), "share"), whatsapp,
+        button("patch quiet small", t.copyLink, () => core.copyLink(t))),
+      h("h2", { className: "strong" }, t.joinNextTitle), next, h("div", { className: "row end" }, sure(t.newCode, core.newJoinCode))),
     h("h2", { className: "strong" }, t.waiting), waiting, none[0], h("h2", { className: "strong" }, t.volunteers), joined, none[1]);
     const person = m => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name), h("a", { className: "note", href: "tel:" + m.phone }, m.phone),
       note(m.status === "pending" ? t.joinedAgo(ago(m.at)) : [m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? `${t.stOn}, ${t.lastSeenAgo(m.seenMin)}` : t.stOff, t.blanketsN(m.blankets ?? 0)].join(", "))),
@@ -783,6 +788,7 @@ const screens = {
         peopleSeen = p;
         text(code, o.joinCode.replace(/^(.{4})/, "$1 "));
         text(url, core.joinLink());
+        whatsapp.href = core.whatsappLink(t);
         waiting.replaceChildren(...o.members.filter(m => m.status === "pending").map(person));
         joined.replaceChildren(...ours.map(person));
         [waiting, joined].forEach((list, i) => hide(none[i], list.children.length > 0));

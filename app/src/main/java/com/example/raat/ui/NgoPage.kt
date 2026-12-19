@@ -46,7 +46,7 @@ import com.example.raat.ui.theme.Wool
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun NgoPage(lang: Lang, dark: Boolean, ngo: String, locationOn: Boolean, registered: (String) -> Unit, close: () -> Unit) {
+fun NgoPage(lang: Lang, dark: Boolean, ngo: String, locationOn: Boolean, coord: String = "", registered: (String) -> Unit, close: () -> Unit) {
     val s = LocalStrings.current
     val onName by rememberUpdatedState(registered)
     val onClose by rememberUpdatedState(close)
@@ -72,10 +72,16 @@ fun NgoPage(lang: Lang, dark: Boolean, ngo: String, locationOn: Boolean, registe
                     settings.domStorageEnabled = true
                     settings.setGeolocationEnabled(true)
                     settings.setSupportZoom(false)
-                    // Only Raat's own page is ever loaded here, and it can say only these two things.
+                    // Only Raat's own page is ever loaded here, and it can say only these three things.
                     addJavascriptInterface(object {
                         @JavascriptInterface fun registered(name: String) = post { onName(name.take(60)) }
                         @JavascriptInterface fun close() = post { onClose() }
+                        // The join link, through Android's share sheet: WhatsApp, SMS, anything on the phone.
+                        @JavascriptInterface fun share(title: String, text: String) = post {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, title.take(200)).putExtra(Intent.EXTRA_TEXT, text.take(2000))
+                            runCatching { context.startActivity(Intent.createChooser(send, title.take(200))) }
+                        }
                     }, "RaatApp")
                     webChromeClient = object : WebChromeClient() {
                         // Adding a shelter asks where it is: allowed when the app itself may know.
@@ -90,7 +96,8 @@ fun NgoPage(lang: Lang, dark: Boolean, ngo: String, locationOn: Boolean, registe
                             return true
                         }
                     }
-                    loadUrl("$base/?app=1&look=${if (dark) "dark" else "light"}&lang=${if (lang == Lang.HI) "hi" else "en"}")
+                    val link = if (coord.isEmpty()) "" else "&coord=" + android.net.Uri.encode(coord)
+                    loadUrl("$base/?app=1&look=${if (dark) "dark" else "light"}&lang=${if (lang == Lang.HI) "hi" else "en"}$link")
                 }
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),

@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity(), Actions {
                 }
             }
         }
+        if (savedInstanceState == null) openLink(intent)
         // Not over the first screen, which asks on its own way through.
         if (savedInstanceState == null && repo.state.value.welcomed && !repo.locator.allowed()) offer(Perm.LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
     }
@@ -191,6 +192,18 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun setTravel(mode: String) { repo.setTravel(mode) }
     override fun finishSetup() = repo.finishSetup()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
+    /** A link to Raat's site tapped somewhere else: an NGO's join link, or a coordinator's. */
+    private fun openLink(intent: Intent?) {
+        val uri = intent?.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
+        uri.getQueryParameter("join")?.let(repo::openJoin)
+        uri.getQueryParameter("coord")?.let(repo::openCoord)
+    }
 
     private fun open(intent: Intent) {
         runCatching { startActivity(intent) }

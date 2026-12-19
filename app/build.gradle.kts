@@ -25,6 +25,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
+        // Join links (https://<site>/?join=CODE) open the app on phones that have it.
+        manifestPlaceholders["siteHost"] = apiUrl.substringAfter("://").substringBefore("/").substringBefore(":")
     }
 
     buildTypes {

@@ -55,7 +55,7 @@ if (linkJoin) S.tab = "volunteer";
 if (linkCoord) S.tab = "ngo";
 if (inApp) {
   // Signed up already: the dashboard. Otherwise the sign-up form, every time.
-  if (S.coordinator) S.tab = "ngo";
+  if (S.coordinator || linkCoord) S.tab = "ngo";
   else S.registering = true;
   S.welcomed = true;
 }
@@ -420,15 +420,38 @@ export const addShelter = (name, beds, phone) => act(async () => {
   set({ org: await ask("POST", "/org/shelters", { name: name.trim(), beds, phone: phone.trim(), lat: at.lat, lng: at.lng }), orgAt: Date.now() });
 });
 export const joinLink = () => `${location.origin}/?join=${S.org.joinCode}`;
+/** What a volunteer is sent: who is asking, what to do, the code for the app, and the link. */
+const joinMessage = t => `${t.shareText(S.org.name, S.org.joinCode.replace(/^(.{4})/, "$1 "))}\n${joinLink()}`;
+export const whatsappLink = t => "https://wa.me/?text=" + encodeURIComponent(joinMessage(t));
+/** Inside the Android app, its share sheet; in a phone's browser, the phone's own; elsewhere, copied. */
 export async function shareLink(t) {
-  const url = joinLink();
+  const url = joinLink(), title = t.shareTitle(S.org.name), text = t.shareText(S.org.name, S.org.joinCode.replace(/^(.{4})/, "$1 "));
+  if (window.RaatApp?.share) return window.RaatApp.share(title, joinMessage(t));
   try {
-    if (navigator.share) return await navigator.share({ title: t.shareTitle(S.org.name), text: t.shareText(S.org.name), url });
+    if (navigator.share) return await navigator.share({ title, text, url });
   } catch (e) {
     if (e.name === "AbortError") return;
   }
-  await navigator.clipboard?.writeText(url).catch(() => {});
-  set({ notice: "copied" });
+  return copyLink(t);
+}
+export async function copyLink(t) {
+  set({ notice: await copy(joinMessage(t)) ? "copied" : "copyFailed" });
+}
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Where the clipboard is not offered to pages (some in-app browsers), the old way.
+    const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+    area.style.cssText = "position:fixed;opacity:0;top:0";
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    area.remove();
+    return ok;
+  }
 }
 /** Past the first pages, which asked for location and the microphone on pages of their own. */
 export function welcome(tab) {
@@ -634,7 +657,8 @@ export async function resume() {
     const org = await ask("POST", "/coordinators", { token: linkCoord });
     save("coord", org.name);
     save("tab", "ngo");
-    set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo" });
+    set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo", registering: false });
+    tellApp();
   });
   if (S.joinCode) ask("GET", "/orgs/" + S.joinCode).then(o => set({ joinOrg: o.name }), () => set({ joinCode: "" }));
   if (S.member || S.pending || S.coordinator) await whoAmI().catch(() => {});

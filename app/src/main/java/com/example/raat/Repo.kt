@@ -68,6 +68,10 @@ data class State(
     val ngo: String = "",
     /** That page is open: the NGO's sign-up, or its dashboard. */
     val ngoOpen: Boolean = false,
+    /** Opened from an NGO's join link: its code, and its name once looked up. */
+    val joinCode: String = "", val joinOrg: String = "",
+    /** Opened from a coordinator's link: passed on to the NGO page, which signs them in. */
+    val coordLink: String = "",
 )
 
 /** Which chat: this phone's job, or its report. */
@@ -350,7 +354,22 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         }
     }
 
-    fun openNgo(on: Boolean) = state.update { it.copy(ngoOpen = on) }
+    fun openNgo(on: Boolean) = state.update { it.copy(ngoOpen = on, coordLink = if (on) it.coordLink else "") }
+
+    /** A join link: the join page opens with its code, and says which NGO it is once that is known. */
+    fun openJoin(code: String) {
+        val c = code.trim().uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(40)
+        if (c.isEmpty()) return
+        state.update { it.copy(joinCode = c, joinOrg = "", pending = if (it.isVolunteer) it.pending else "") }
+        scope.launch {
+            val name = runCatching { authed { api.get("/orgs/$c") }.optString("name") }.getOrNull()
+            // A code that no NGO has: the page asks for one, as if there were no link.
+            state.update { if (it.joinCode != c) it else if (name.isNullOrEmpty()) it.copy(joinCode = "") else it.copy(joinOrg = name) }
+        }
+    }
+
+    /** A coordinator's link: their dashboard, inside the app. */
+    fun openCoord(link: String) = state.update { it.copy(coordLink = link.take(200), ngoOpen = true) }
 
     /** The page inside the app says which NGO this phone now runs. */
     fun ngoRegistered(name: String) {
@@ -412,7 +431,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
     }
 
     /** Joined one NGO and would rather use another code. */
-    fun otherCode() = state.update { it.copy(pending = "") }
+    fun otherCode() = state.update { it.copy(pending = "", joinCode = "", joinOrg = "") }
 
     /** Approval and removal happen on the coordinator's phone; this is how this one finds out. */
     private suspend fun whoAmI() {

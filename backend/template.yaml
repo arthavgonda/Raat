@@ -126,6 +126,9 @@ Resources:
         Files:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Method: GET, Path: "/web/{file}" }
+        AppLinks:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: GET, Path: /.well-known/assetlinks.json }
 
   WorkerFunction:
     Type: AWS::Serverless::Function

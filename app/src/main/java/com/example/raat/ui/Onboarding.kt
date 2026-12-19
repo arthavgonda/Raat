@@ -366,7 +366,7 @@ fun SetupScreen(
             kept.SaveableStateProvider(step) {
                 when (STEPS[step]) {
                     // Already joined and back here to fix something: joining again updates it.
-                    "DETAILS" -> JoinScreen(busy, badInvite, badPhone, go) { n, c, b, p -> go.join(n, c, b, p); if (joined) page = 1 }
+                    "DETAILS" -> JoinScreen(busy, badInvite, badPhone, go, s.joinCode, s.joinOrg) { n, c, b, p -> go.join(n, c, b, p); if (joined) page = 1 }
                     Need.TRAVEL.name -> Page(bottom = {
                         MainButton(str.obNext, { page = if (allowed) permsAt + 1 else permsAt }, enabled = s.travel.isNotEmpty() && !busy)
                     }) {

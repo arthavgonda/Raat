@@ -7,6 +7,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 
 HERE = pathlib.Path(__file__).resolve().parent
 WEB = HERE.parent / "web"
@@ -16,6 +17,19 @@ LATER = ["sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"]  # fet
 SCENES = sorted((WEB / "lottie").glob("*.json"))
 # Put into the page here, never into git: backend/.mapbox-token, or MAPBOX_TOKEN. Without one there is no map.
 TOKEN_FILE = HERE / ".mapbox-token"
+
+
+def app_certs():
+    """The Android app's signing certificates, for the site's app links. RAAT_APP_CERTS (SHA-256 fingerprints,
+    comma separated) if set; otherwise the debug key the app is built with on this machine."""
+    if os.environ.get("RAAT_APP_CERTS"):
+        return [c.strip().upper() for c in os.environ["RAAT_APP_CERTS"].split(",") if c.strip()]
+    store = pathlib.Path.home() / ".android" / "debug.keystore"
+    if not store.exists() or not shutil.which("keytool"):
+        return []
+    out = subprocess.run(["keytool", "-list", "-v", "-keystore", str(store), "-alias", "androiddebugkey", "-storepass", "android"],
+                         capture_output=True, text=True).stdout
+    return re.findall(r"SHA256:\s*([0-9A-F:]{95})", out)
 
 
 def mapbox_token():
@@ -106,6 +120,11 @@ def main():
     (files / "mappage.js").write_text(page_js)
     (files / "map.html").write_text(replace((WEB / "map.html").read_text(), 'src="js/mappage.js"',
                                             f'src="mappage.js?v={hashlib.sha256(page_js.encode()).hexdigest()[:10]}"'))
+    # Lets Android open join and coordinator links in the Raat app, when it is installed (served at
+    # /.well-known/assetlinks.json).
+    (files / "assetlinks").write_text(json.dumps([{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {"namespace": "android_app", "package_name": "com.example.raat", "sha256_cert_fingerprints": app_certs()}}]))
     manifest = files / "manifest.webmanifest"
     manifest.write_text(replace(manifest.read_text(), '"start_url": "./"', '"start_url": "/"'))
 

@@ -4,9 +4,15 @@ Raat (रात, "night") helps people who sleep outside during a cold wave. If 
 a footpath at 11 pm, you open Raat and say what you see, in Hindi or English. Raat works out how urgent it is
 and asks volunteers nearby who are carrying blankets. One of them goes, and you can watch them on the way.
 
-- Web app, live on AWS: https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/
-- Android app: `app/` (Kotlin, Jetpack Compose)
-- Backend: `backend/` (Python on AWS Lambda)
+| | |
+|---|---|
+| **Try it live** | [u1mjskk7fc.execute-api.us-east-1.amazonaws.com](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/) (web app, on AWS) |
+| **Android app** | [`app/`](app/) (Kotlin, Jetpack Compose) |
+| **Backend** | [`backend/`](backend/) (Python on AWS Lambda, one SAM template) |
+
+**Contents:** [Try it](#try-it) · [How a night goes](#how-a-night-goes) · [Who uses it](#who-uses-it) ·
+[How an NGO brings in volunteers](#how-an-ngo-brings-in-volunteers) · [Built on AWS](#built-on-aws) ·
+[More](#more)
 
 ## The problem
 
@@ -16,9 +22,45 @@ volunteers and shelter beds, but they don't hear about the person until morning,
 
 Raat connects the two in the minute after someone notices.
 
+## Try it
+
+| You are | Open | What happens |
+|---|---|---|
+| Someone passing by | [u1mjskk7fc.execute-api.us-east-1.amazonaws.com](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/) | Tap and speak, or type what you see. Raat judges how urgent it is and starts finding a volunteer. You watch on a map. |
+| An NGO | [Register an NGO](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/?ngo=new) | Your dashboard opens at once, with a join link for your volunteers. |
+| A volunteer | Your NGO's join link, or the profile button and then "Volunteer with Raat" | Give a name and phone number, go on duty, and get asked when someone near you needs a blanket. |
+
+The Android app does all three, and opens an NGO's join link by itself when it is installed.
+
+## How a night goes
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Passer-by
+    participant R as Raat on AWS
+    actor V as Volunteers nearby
+    actor N as NGO dashboard
+    P->>R: Speaks or types what they see, with the location
+    R->>R: Transcribe, then Nova Micro judges urgency
+    alt Not waking up or not breathing
+        R-->>P: Call 112 first
+    end
+    R->>V: Asks the 3 nearest at once, for 30 to 60 seconds
+    V->>R: The first to tap "I'll go" gets it
+    R-->>V: The others' requests disappear, silently
+    R-->>P: "Imran is coming, 7 min"
+    V->>R: Arrived, and how many blankets were given
+    R-->>P: Helped
+    R-->>N: On the map all night, with "Ask again" if nobody went
+```
+
 ## Who uses it
 
-**Someone passing by.** No account and no sign-up. They speak or type what they see, and their location goes
+<details>
+<summary><b>Someone passing by</b></summary>
+
+No account and no sign-up. They speak or type what they see, and their location goes
 with it. If it sounds like a medical emergency (not waking up, not breathing, blue lips), Raat tells them to call
 112 first. Otherwise they follow the report on a map: finding a volunteer, someone on the way with an arrival time,
 helped. They are told only where things stand, never how many volunteers were asked or said no. The map shows
@@ -28,7 +70,11 @@ Once a volunteer says yes, the two can also write to each other in an anonymous 
 with no number shown on either side. It looks like any messaging app: who it is with along the top, the thread,
 and a box at the bottom. Up to four photos wait above the box, each with a cross to take it out, until Send.
 
-**A volunteer.** They go on duty with the number of blankets they carry. When someone near them needs help,
+</details>
+<details>
+<summary><b>A volunteer</b></summary>
+
+They go on duty with the number of blankets they carry. When someone near them needs help,
 the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers
 are asked at once, as a ride app does, and the first to tap goes. The others are not told someone else went: the
 request just disappears from their phone, silently. Only someone who taps "I'll go" too late hears it was taken.
@@ -42,36 +88,80 @@ If they run short, "Short of blankets?" asks volunteers nearby who carry blanket
 needed. It goes out like any request, first to say yes goes, and shows on NGO dashboards around. The
 volunteer who asked sees who is bringing them and when.
 
-**An NGO coordinator.** A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
+</details>
+<details>
+<summary><b>An NGO coordinator</b></summary>
+
+A web dashboard for their area: tonight's reports on a map of dots, volunteers on duty,
 shelters and free beds, and a button to ask volunteers again when nobody went.
 
-**Anyone can volunteer.** The first thing asked is "Are you part of an NGO?". With an NGO, they enter its code.
+</details>
+<details>
+<summary><b>Anyone can volunteer</b></summary>
+
+The first thing asked is "Are you part of an NGO?". With an NGO, they enter its code.
 Without one, no code is needed: they give a name and a phone number and can go on duty at once, in
 Raat's own group, and the Raat team can take anyone out from its dashboard. Before saying yes they see only a
 rough area; the exact spot comes after. An NGO's code is only for joining that NGO, whose coordinator approves
 its own people.
 
-**An NGO registers itself** on the website or in the app ("Run an NGO? Register it", in the profile) and gets its
+</details>
+<details>
+<summary><b>An NGO registers itself</b></summary>
+
+An NGO registers itself on the website or in the app ("Run an NGO? Register it", in the profile) and gets its
 dashboard and join code at once. In the app the sign-up and the dashboard open on a page inside it, in the app's
 look and language; they are the web app's own pages, so there is one dashboard to keep. Until the Raat team has phoned and checked it, two things wait: its shelters
 are not offered to volunteers, since a made-up shelter could lure people, and its dashboard does not show
 reports, which say where people sleep. The Raat team sees new NGOs on its dashboard and checks each with one tap.
 
+</details>
+
+## How an NGO brings in volunteers
+
+The dashboard has a join link and a code. **Share the join link** opens the phone's share sheet (in the
+Android app, Android's own), and there are WhatsApp and Copy buttons beside it. The message says which NGO is
+asking, what volunteering means, and the code, so someone with the app can also type it in.
+
+```mermaid
+flowchart TD
+    A["NGO dashboard: Share the join link<br/>share sheet, WhatsApp or Copy"] --> B{"Does the volunteer<br/>have the Raat app?"}
+    B -- Yes --> C["The link opens the app on<br/>Volunteer with your NGO, code filled in"]
+    B -- No --> D["The link opens the website on<br/>the same page, code filled in"]
+    C --> E["They give their name, phone number and blankets, and join"]
+    D --> E
+    E --> F["They appear on the dashboard under Waiting for you"]
+    F --> G["The coordinator calls to check it's them, and taps Approve"]
+    G --> H["They go on duty, and Raat asks them when someone near them needs a blanket"]
+```
+
+The Android app opens these links because the site serves `/.well-known/assetlinks.json` with the app's signing
+certificate. A coordinator's own link opens their dashboard inside the app the same way.
+
 ## Built on AWS
 
-Everything runs serverless in us-east-1 and is defined in one AWS SAM template, `backend/template.yaml`.
+Everything runs serverless in us-east-1 and is defined in one AWS SAM template, [`backend/template.yaml`](backend/template.yaml).
 
+```mermaid
+flowchart LR
+    APP["Android app"] --> GW["API Gateway<br/>HTTP API"]
+    WEB["Web app and NGO dashboard"] --> GW
+    GW --> SITE["Lambda: site<br/>serves the web app"]
+    GW --> API["Lambda: api"]
+    API --> DB[("DynamoDB<br/>reports, volunteers, NGOs, shelters")]
+    API --> S3[("S3<br/>recordings and photos, 1 day")]
+    API --> SF["Step Functions<br/>one run per report"]
+    SF --> TR["Transcribe<br/>Hindi or English"]
+    SF --> AG["Lambda: agent<br/>Strands Agents + Bedrock Nova Micro"]
+    SF --> WK["Lambda: worker<br/>ask 3 nearest, wait, ask 3 more"]
+    AG --> LOC["Amazon Location Service<br/>travel times and routes"]
+    WK --> LOC
+    AG --> DB
+    WK --> DB
 ```
- Android app ─┐                        ┌─> DynamoDB (reports, volunteers, NGOs, shelters)
-              ├─> API Gateway ─> Lambda ┼─> S3 (voice recordings)
- Web app ─────┘    (HTTP API)    (api)  └─> Step Functions: one run per report
-                                                │
-     ┌──────────────────────────────────────────┘
-     v
-  Transcribe ─> agent (Lambda: Strands Agents + Bedrock, Nova Micro) ─> ask 3 nearest ─> wait for a tap ─> ask 3 more ─> wait for arrival
-                                │                                         (Lambda: worker)
-                                └─> Amazon Location Service (travel times, and the route once a volunteer says yes)
-```
+
+<details>
+<summary><b>What each AWS service does</b></summary>
 
 | AWS service | What it does in Raat |
 |---|---|
@@ -85,11 +175,16 @@ Everything runs serverless in us-east-1 and is defined in one AWS SAM template, 
 | **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), and a place name for reports from the web (reverse geocoding). |
 | **Amazon CloudWatch Logs** | Logs for every function. |
 
+</details>
+
 The AI never has the last word. Code checks every plan the agent returns: it cannot change the location, name a
 volunteer or shelter the tools did not return, or downgrade an emergency that the rules found. If Bedrock is
 unavailable, rules in Hindi, Hinglish and English do the judging and help is still sent.
 
-## Hard parts
+## More
+
+<details>
+<summary><b>Hard parts</b>: duplicate reports, two volunteers tapping at once, nobody answering</summary>
 
 | Problem | How Raat handles it |
 |---|---|
@@ -99,7 +194,10 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 | Shelter bed counts go stale | Older counts rank lower. A bed is held when a volunteer accepts, and "It's full" corrects the count for everyone and finds another shelter. |
 | Speech at night is messy | "Mm, they are on my location, um, total one, they are awake but shivering" reaches the volunteer as **1 person · Awake · Shivering**. What wasn't said shows as "How many? Not said", so the volunteer checks. |
 
-## Privacy
+</details>
+
+<details>
+<summary><b>Privacy</b></summary>
 
 - The dashboard never shows who made a report.
 - A reporter's number goes only to the volunteer who took the job, and is deleted when the job is closed.
@@ -109,7 +207,10 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
   anything of that kind it still finds. Messages and photos are deleted after a day.
 - Recordings are deleted after a day, everything else after 30 days.
 
-## Design
+</details>
+
+<details>
+<summary><b>Design</b>: the map, the knitted blanket, the sweater, two looks, the permission pop-up</summary>
 
 The report, duty, request and job screens open on a map, as a ride app does: a pin where help comes, a circle
 for how far a volunteer may be asked, a rough area before they say yes, and the route after. It is Mapbox, tilted
@@ -154,7 +255,10 @@ launch for twelve hours. The animations are Lottie files drawn in code in `desig
 
 The app and the web app are in Hindi and English, with a switch on every screen.
 
-## Deploy to AWS
+</details>
+
+<details>
+<summary><b>Deploy to AWS</b></summary>
 
 ```
 cd backend
@@ -179,18 +283,26 @@ Then add the groups that approve volunteers:
 `./destroy.sh` removes the stack. `.venv/bin/python live_check.py` plays a whole report against the
 deployed stack and deletes what it made.
 
-## Tests
+</details>
+
+<details>
+<summary><b>Tests</b></summary>
 
 ```
 cd backend && .venv/bin/python -m pytest       # 146 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
-## Not done yet
+</details>
+
+<details>
+<summary><b>Not done yet</b></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
 - On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
+
+</details>
 
 ## Tools and credits
 

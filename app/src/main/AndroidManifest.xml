@@ -37,6 +37,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- An NGO's join link, or its coordinator's, opens here when the app is installed; the site's
+                 /.well-known/assetlinks.json lets Android do it without asking which app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${siteHost}" android:path="/" />
+            </intent-filter>
         </activity>
         <service
             android:name=".WatchService"

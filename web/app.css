@@ -124,6 +124,8 @@ a.emergency b { flex: none; display: flex; align-items: center; gap: 8px; min-he
 .place.found > svg { color: var(--rani); }
 .place > span { flex: 1; }
 .row { display: flex; align-items: center; }
+.row.wrap { flex-wrap: wrap; gap: 8px; }
+.row.end { justify-content: flex-end; }
 .between { justify-content: space-between; gap: 12px; }
 .beside { display: flex; align-items: center; gap: 14px; }
 .pair { display: flex; gap: 10px; }
@@ -345,6 +347,10 @@ dialog.sheet .acts { display: flex; flex-direction: column; gap: 2px; padding: 8
 .checklist li svg { flex: none; color: var(--rani); }
 .checklist li.done { color: var(--lichen); text-decoration: line-through; text-decoration-color: var(--seam); }
 .checklist li.done svg { color: var(--lichen); }
+/* What happens after the join link is shared: numbered steps, read in order. */
+.checklist.next { list-style: decimal; padding-left: 24px; gap: 6px; }
+.checklist.next li { display: list-item; min-height: 0; color: var(--lichen); font: 500 16px/22px Anek, sans-serif; }
+.checklist.next li::marker { color: var(--rani); font-weight: 800; }
 .checklist .link { text-align: left; align-self: auto; }
 dialog.sheet h2:focus { outline: none; }
 .start-box:empty { display: none; }

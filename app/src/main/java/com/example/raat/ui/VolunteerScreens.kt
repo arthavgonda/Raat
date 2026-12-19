@@ -107,23 +107,29 @@ interface VolunteerActions : ChatActions {
 @Composable
 fun JoinScreen(
     busy: Boolean, badInvite: Boolean, badPhone: Boolean, go: VolunteerActions,
+    /** From an NGO's join link: its code, and its name once known. */
+    linkCode: String = "", linkOrg: String = "",
     join: (name: String, code: String, blankets: Int, phone: String) -> Unit = go::join,
 ) {
     val s = LocalStrings.current
     var name by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf(linkCode) }
     var phone by rememberSaveable { mutableStateOf("") }
     var blankets by rememberSaveable { mutableIntStateOf(1) }
     // Asked first: with an NGO, its code; on their own, they can help at once.
-    var inNgo by rememberSaveable { mutableStateOf(if (badInvite) true else null as Boolean?) }
+    var inNgo by rememberSaveable { mutableStateOf(if (badInvite || linkCode.isNotEmpty()) true else null as Boolean?) }
+    // A link tapped while the page is open fills it in.
+    LaunchedEffect(linkCode) { if (linkCode.isNotEmpty()) { code = linkCode; inNgo = true } }
     Page(bottom = {
         if (inNgo != null) MainButton(
             s.join, { join(name, if (inNgo == true) code else "", blankets, phone) },
             enabled = !busy && name.isNotBlank() && phone.count(Char::isDigit) >= 10 && (inNgo == false || code.isNotBlank()),
         )
     }) {
-        Rising(s.joinTitle, MaterialTheme.typography.displaySmall)
-        Text(s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+        // From a join link: whom they are joining, and what happens next.
+        val org = linkOrg.takeIf { linkCode.isNotEmpty() && code == linkCode && it.isNotEmpty() }
+        Rising(org?.let(s.joinWith) ?: s.joinTitle, MaterialTheme.typography.displaySmall)
+        Text(org?.let(s.joinOrgBody) ?: s.joinBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
         Text(s.inNgo, style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {

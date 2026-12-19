@@ -260,6 +260,8 @@ fun RaatScreen(
         }
     }
     var typing by rememberSaveable { mutableStateOf(false) }
+    // A join link opens the volunteer side, on the join page with the NGO's code.
+    LaunchedEffect(state.joinCode) { if (state.joinCode.isNotEmpty() && !state.isVolunteer) setVolunteering(true) }
     // Shut when its job or report is over, or something more pressing takes the screen.
     LaunchedEffect(state.chatOpen, here) { if (state.chatOpen && here != At.CHAT) go.openChat(false) }
     val ground by animateColorAsState(if (here == At.EMERGENCY) Siren else Pine, tween(350), label = "ground")
@@ -340,7 +342,7 @@ fun RaatScreen(
         PermissionPopup((asked ?: ownAsk).takeIf { here != At.OFFER }, perms, { p ->
             when (p) { Perm.LOCATION -> go.allowLocation(); Perm.MIC -> go.allowMic(); Perm.NOTIFY -> go.allowNotify() }
         }) { a, ok -> if (asked === a) asked = null; a.then(ok) }
-        if (state.ngoOpen && here != At.OFFER) NgoPage(state.lang, Look.dark, state.ngo, locationOn, go::ngoRegistered) { go.openNgo(false) }
+        if (state.ngoOpen && here != At.OFFER) NgoPage(state.lang, Look.dark, state.ngo, locationOn, state.coordLink, go::ngoRegistered) { go.openNgo(false) }
     } } }
 }
 
