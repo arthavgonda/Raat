@@ -462,12 +462,4 @@ cd backend && .venv/bin/python -m pytest       # 198 tests, including two volunt
 
 </details> -->
 
-### Tools and credits
-
-- Written with Claude Code (Anthropic) as the AI coding assistant.
-- Strands Agents (Apache 2.0), lottie-web (MIT, `web/vendor/lottie-web-LICENSE.md`), Lottie for Android (Apache 2.0).
-- Maps by Mapbox (Mapbox GL JS, loaded from Mapbox), map data from OpenStreetMap contributors.
-- Font: Anek, SIL Open Font License (`app/src/main/assets/licenses`).
-- AWS service icons by Amazon Web Services. The knitted pictures on this page are drawn in code with three.js, from the app's own screens.
-
 <p align="center"><picture><img src="docs/foot.webp" alt="" width="100%"></picture></p>
