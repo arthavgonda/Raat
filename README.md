@@ -12,6 +12,7 @@ Say what you see, in Hindi or English. Three volunteers nearby are asked at once
 
 <p align="center">
 <a href="https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/"><picture><img src="docs/b-report.webp" alt="Report someone" height="50"></picture></a>
+<a href="https://github.com/arthavgonda/Raat/releases/latest"><picture><img src="docs/b-android.webp" alt="Get the Android app" height="50"></picture></a>
 <a href="https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/?ngo=new"><picture><img src="docs/b-ngo.webp" alt="Register an NGO" height="50"></picture></a>
 <a href="#walk"><picture><img src="docs/b-walk.webp" alt="Walk through a night" height="50"></picture></a>
 <a href="#aws"><picture><img src="docs/b-aws.webp" alt="How it runs on AWS" height="50"></picture></a>
@@ -456,7 +457,7 @@ cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunt
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
 - With Cognito's own emails, about 45 email codes can go out a day, so about 45 people can join; more needs Amazon SES.
   A volunteer's phone number is never checked.
-- On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
+- On the web a volunteer has to keep the page open to be asked; the [Android app](https://github.com/arthavgonda/Raat/releases/latest) is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
 
 </details>
