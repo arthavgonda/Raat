@@ -298,7 +298,7 @@ flowchart LR
 | <picture><img src="docs/aws/sfn.svg" alt="" width="36"></picture> | **AWS Step Functions** | One workflow run per report: transcribe, judge, ask volunteers, wait, ask more, wait for arrival. The waits use task tokens, so the workflow pauses until a volunteer taps yes or arrives. |
 | <picture><img src="docs/aws/bedrock.svg" alt="" width="36"></picture> | **Amazon Bedrock** | Amazon Nova Micro judges urgency, spots a second report of the same person, and orders volunteers by arrival time. It is called through **Strands Agents**, AWS's open-source agent library, with three tools: open reports nearby, volunteers on duty, shelters with beds. |
 | <picture><img src="docs/aws/transcribe.svg" alt="" width="36"></picture> | **Amazon Transcribe** | Turns the voice report into text, detecting Hindi or English. |
-| <picture><img src="docs/aws/ddb.svg" alt="" width="36"></picture> | **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Records expire after 30 days. |
+| <picture><img src="docs/aws/ddb.svg" alt="" width="36"></picture> | **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Reports expire after 30 days. |
 | <picture><img src="docs/aws/s3.svg" alt="" width="36"></picture> | **Amazon S3** | Holds voice recordings so the volunteer can listen, and photos sent in the chat. A lifecycle rule deletes both after one day. |
 | <picture><img src="docs/aws/loc.svg" alt="" width="36"></picture> | **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), a place name for reports from the web (reverse geocoding), and the address search and pin address when an NGO adds a shelter (place suggestions, reverse geocoding). |
 | | **Amazon CloudWatch Logs** | Logs for every function. |
@@ -340,7 +340,8 @@ flowchart LR
 - The chat shows no numbers: the reporter is "Person who reported", the volunteer their first name. Photos are
   drawn again on the phone, so where they were taken and the phone's details are left out, and the server cuts
   anything of that kind it still finds. Messages and photos are deleted after a day.
-- Recordings are deleted after a day, everything else after 30 days.
+- Recordings are deleted after a day, and reports after 30 days.
+- A volunteer's name and phone number, and an NGO's contact, are kept until the Raat team deletes them.
 
 </details>
 
@@ -434,6 +435,8 @@ cd backend && .venv/bin/python -m pytest       # 148 tests, including two volunt
 <summary><picture><img src="docs/w-todo.webp" alt="Not done yet" width="300"></picture></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
+- Volunteers type their own name and phone number, and nothing checks them yet. A code sent at sign-up, and a way to
+  delete your own details, come next.
 - On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
 
