@@ -20,7 +20,7 @@ android {
         applicationId = "com.example.raat"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -31,6 +31,9 @@ android {
 
     buildTypes {
         release {
+            // The key of the computer it is built on, as for debug builds: it installs over them, and the site's
+            // assetlinks.json, which names that key, lets join links open it.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")

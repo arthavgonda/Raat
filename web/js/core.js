@@ -24,7 +24,15 @@ if (inApp) {
   if (look === "light" || look === "dark") save("look", look);
   if (lang === "hi" || lang === "en") save("lang", lang);
 }
+/**
+ * A tapped link opens the Raat app by itself, where it is installed. Inside another app's own browser, or pasted into
+ * one, it opens here instead: on Android, this is the way across. Without the app it comes back with noapp, and the
+ * way is to the app itself.
+ */
+export const appLink = !inApp && /Android/i.test(navigator.userAgent) && (linkJoin || linkNgo) ? params.has("noapp") ? { get: "https://github.com/arthavgonda/Raat/releases/latest" }
+  : { open: `intent://${location.host}/${location.search}#Intent;scheme=https;package=com.example.raat;S.browser_fallback_url=${encodeURIComponent(location.href.split("#")[0] + "&noapp=1")};end` } : null;
 if (linkJoin || linkCoord || linkNgo) {
+  params.delete("noapp");
   params.delete("join");
   params.delete("coord");
   params.delete("ngo");

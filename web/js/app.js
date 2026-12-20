@@ -116,6 +116,8 @@ function tool(ico, word, does, title) {
   return Object.assign(el, { face, label });
 }
 const tools = (...list) => h("div", { className: "tools" }, list.flat());
+/** From a link opened in a browser on Android: over to the app. */
+const appPatch = () => core.appLink && h("a", { className: "patch quiet", href: core.appLink.open ?? core.appLink.get }, h("span", {}, core.appLink.open ? t.openInApp : t.getApp));
 const note = (text, cls = "") => h("p", { className: "note " + cls }, text);
 const body = (text, cls = "") => h("p", { className: "body " + cls }, text);
 const rule = () => h("hr");
@@ -657,7 +659,7 @@ const screens = {
     };
     const answer = v => { joinDraft.inNgo = v; sync(); if (v) code.focus(); };
     return {
-      top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"),
+      top: [rising(org ? t.joinWith(org) : t.joinTitle), body(org ? t.joinOrgBody(org) : t.joinBody, "soft"), appPatch(),
         !linked && h("div", { className: "stack" }, h("h2", { className: "strong" }, t.inNgo), h("div", { className: "choices" }, yes, no), codeField, own),
         rest, !linked && !S.coordinator && link(t.registerNgoLink, () => core.setRegistering(true))],
       bottom: [submit],
@@ -782,7 +784,7 @@ const screens = {
     const phoneHelp = note(t.ngoPhoneHelp);
     const submit = main(t.ngoSubmit, () => core.registerNgo(name.value, contact.value, phone.value, city.value));
     return {
-      top: [rising(t.ngoTitle), body(t.ngoBody, "soft"), field(t.ngoName, name), field(t.contactName, contact),
+      top: [rising(t.ngoTitle), body(t.ngoBody, "soft"), appPatch(), field(t.ngoName, name), field(t.contactName, contact),
         field(t.yourPhone, phone, phoneHelp), field(t.ngoCity, city)],
       bottom: [submit, link(t.cancel, () => core.inApp ? core.leaveApp() : core.setRegistering(false))],
       update() {

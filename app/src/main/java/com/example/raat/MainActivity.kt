@@ -198,11 +198,12 @@ class MainActivity : ComponentActivity(), Actions {
         openLink(intent)
     }
 
-    /** A link to Raat's site tapped somewhere else: an NGO's join link, or a coordinator's. */
+    /** A link to Raat's site tapped somewhere else: an NGO's join link, a coordinator's, or the one to register an NGO. */
     private fun openLink(intent: Intent?) {
         val uri = intent?.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
         uri.getQueryParameter("join")?.let(repo::openJoin)
         uri.getQueryParameter("coord")?.let(repo::openCoord)
+        if (uri.getQueryParameter("ngo") == "new") repo.openNgo(true)
     }
 
     private fun open(intent: Intent) {
