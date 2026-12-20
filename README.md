@@ -449,9 +449,9 @@ cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunt
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
-<!-- </details>
+</details>
 
-<details>
+<!-- <details>
 <summary><picture><img src="docs/w-todo.webp" alt="Not done yet" width="300"></picture></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
