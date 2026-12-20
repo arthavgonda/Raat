@@ -76,6 +76,7 @@ import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieAnimatable
 import com.airbnb.lottie.compose.rememberLottieComposition
+import com.example.raat.EmailAsk
 import com.example.raat.LocalStrings
 import com.example.raat.ONBOARDING_VERSION
 import com.example.raat.PermText
@@ -93,7 +94,7 @@ import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Wool
 
 /** What a volunteer may still have to give, in the order the introduction asks for it. */
-enum class Need { TRAVEL, PERMISSIONS, HOW }
+enum class Need { EMAIL, TRAVEL, PERMISSIONS, HOW }
 
 enum class Perm { LOCATION, MIC, NOTIFY }
 
@@ -121,6 +122,7 @@ val State.joined get() = isVolunteer || pending.isNotEmpty()
  * before. Travel is needed for dispatch; permissions and how requests work are asked once per version.
  */
 fun needs(s: State, p: Perms) = buildList {
+    if (s.needsEmail) add(Need.EMAIL)  // when the server says so
     if (s.travel.isEmpty()) add(Need.TRAVEL)
     if (!p.location || !p.notify) add(Need.PERMISSIONS)
     if (s.onboarded < ONBOARDING_VERSION) add(Need.HOW)
@@ -128,9 +130,9 @@ fun needs(s: State, p: Perms) = buildList {
 
 /** Someone who joined on an older version, with something missing: a pop-up, not the whole introduction. */
 fun popUpDue(s: State, p: Perms): Boolean {
-    if (!s.joined || s.setup || !s.known) return false
+    if (!s.joined || s.setup || !(s.known || s.needsEmail)) return false
     val n = needs(s, p)
-    return Need.TRAVEL in n || s.onboarded < ONBOARDING_VERSION && n.isNotEmpty()
+    return Need.EMAIL in n || Need.TRAVEL in n || s.onboarded < ONBOARDING_VERSION && n.isNotEmpty()
 }
 
 private val TRAVEL = listOf("foot", "cycle", "bike", "car")
@@ -217,16 +219,15 @@ private fun AnimatedVisibilityScope.PopupSheet(a: PermAsk, perms: Perms, allow: 
     // Allowed: the tick plays, and the pop-up goes by itself.
     LaunchedEffect(state) { if (state == "yes") { delay(1700); close(a, true) } }
     BackHandler { close(a, on) }
-    val none = remember { MutableInteractionSource() }
     Box(
-        Modifier.fillMaxSize().background(Kohl.copy(alpha = .66f)).clickable(none, null) { if (state != "yes") close(a, on) },
+        Modifier.fillMaxSize().background(Kohl.copy(alpha = .66f)).stopsTaps { if (state != "yes") close(a, on) },
         Alignment.BottomCenter,
     ) {
         Column(
             Modifier
                 .animateEnterExit(enter = slideInVertically(spring(.78f, 260f)) { it }, exit = slideOutVertically(tween(260)) { it })
                 .fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Pine).knitted()
-                .stitched(Rani, 30.dp, 6.dp).clickable(remember { MutableInteractionSource() }, null) {}
+                .stitched(Rani, 30.dp, 6.dp).stopsTaps()
                 .navigationBarsPadding().semantics { paneTitle = title }
                 .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 12.dp),
             Arrangement.spacedBy(10.dp),
@@ -318,6 +319,7 @@ private fun BackBar(back: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp)) { RoundButton(Glyph.Back, LocalStrings.current.back, true, back) }
 
 /** The volunteer introduction, always these four steps, so the count never changes under them. */
+private const val AFTER_DETAILS = 5  // where a step is its place in STEPS, times ten
 private val STEPS = listOf("DETAILS", Need.TRAVEL.name, Need.PERMISSIONS.name, Need.HOW.name)
 
 /**
@@ -351,12 +353,14 @@ fun SetupScreen(
     val at = page.coerceAtMost(STEPS.lastIndex)
     // Each step keeps what was typed or picked when they come back to it.
     val kept = rememberSaveableStateHolder()
+    // Joining waits for their email: a page between the details and the next step, if the server asks.
+    val email = s.emailAsk == EmailAsk.JOIN
     Column(Modifier.fillMaxSize()) {
         StepBar(at, STEPS.size) {
-            if (page == 0) exit() else back()
+            if (email) leaveEmail(s, go) else if (page == 0) exit() else back()
         }
         AnimatedContent(
-            at, Modifier.weight(1f), label = "setup",
+            if (email) AFTER_DETAILS else at * 10, Modifier.weight(1f), label = "setup",
             transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(tween(320)) { it / 5 * dir } + fadeIn(tween(240, 80))) togetherWith
@@ -364,7 +368,7 @@ fun SetupScreen(
             },
         ) { step ->
             kept.SaveableStateProvider(step) {
-                when (STEPS[step]) {
+                if (step == AFTER_DETAILS) EmailPage(s, go) else when (STEPS[step / 10]) {
                     // Already joined and back here to fix something: joining again updates it.
                     "DETAILS" -> JoinScreen(busy, badInvite, badPhone, go, s.joinCode, s.joinOrg) { n, c, b, p -> go.join(n, c, b, p); if (joined) page = 1 }
                     Need.TRAVEL.name -> Page(bottom = {
@@ -516,10 +520,11 @@ private fun ColumnScope.HowPart(big: Boolean) {
 fun NewStepsSheet(s: State, perms: Perms, busy: Boolean, go: VolunteerActions, later: () -> Unit) {
     val str = LocalStrings.current
     val asking = remember { needs(s, perms) }
+    val form = rememberEmailForm()
     BackHandler(onBack = later)
     Box(
         Modifier.fillMaxSize().background(Kohl.copy(alpha = .72f))
-            .clickable(remember { MutableInteractionSource() }, null, onClick = {}).statusBarsPadding().padding(top = 28.dp),
+            .stopsTaps().statusBarsPadding().padding(top = 28.dp),
         Alignment.BottomCenter,
     ) {
         Column(
@@ -530,9 +535,13 @@ fun NewStepsSheet(s: State, perms: Perms, busy: Boolean, go: VolunteerActions, l
           // The buttons stay in reach however much there is to read above them.
           Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
             Text(str.upTitle, style = MaterialTheme.typography.headlineSmall)
-            if (Need.TRAVEL in asking) {
+            if (Need.EMAIL in asking || Need.TRAVEL in asking) {
                 Note(str.upBody)
                 Spacer(Modifier.height(2.dp))
+            }
+            if (Need.EMAIL in asking) EmailPart(s, form, go, big = false)
+            if (Need.TRAVEL in asking) {
+                if (Need.EMAIL in asking) StitchRule()
                 TravelPart(s.travel, busy, go::setTravel, big = false)
             }
             if (Need.PERMISSIONS in asking) {
@@ -545,7 +554,9 @@ fun NewStepsSheet(s: State, perms: Perms, busy: Boolean, go: VolunteerActions, l
                 HowPart(big = false)
             }
           }
-            MainButton(str.done, go::finishSetup, enabled = !busy && (Need.TRAVEL !in asking || s.travel.isNotEmpty()))
+            // The email first; then there is something to be done with.
+            if (Need.EMAIL in asking && s.needsEmail) EmailButton(s, form, go)
+            else MainButton(str.done, go::finishSetup, enabled = !busy && (Need.TRAVEL !in asking || s.travel.isNotEmpty()))
             LinkButton(str.upLater, later, Modifier.align(Alignment.CenterHorizontally))
         }
     }

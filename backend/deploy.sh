@@ -1,5 +1,7 @@
 #!/bin/sh
 # ./deploy.sh [alert-email]     Deploys Raat and points the Android app at it.
+# EMAIL_CODES=on ./deploy.sh    Also asks volunteers and NGOs to confirm their email with a code. Remembered;
+#                               EMAIL_CODES=off stops it.
 set -eu
 cd "$(dirname "$0")"
 REGION=${REGION:-us-east-1}
@@ -31,6 +33,9 @@ INVITE=$(tr -d '\n' < .invite)
 [ -z "${1:-}" ] || printf %s "$1" > .alert-email
 EMAIL=$(cat .alert-email 2>/dev/null || true)
 [ -n "$EMAIL" ] || echo "No email given: there will be no budget alerts. ./deploy.sh you@example.com adds them."
+[ -z "${EMAIL_CODES:-}" ] || printf %s "$EMAIL_CODES" > .email-codes
+CODES=$(cat .email-codes 2>/dev/null || echo off)
+echo "Email codes for volunteers and NGOs: $CODES"
 HASH=$(printf %s "$INVITE" | shasum -a 256 | cut -d' ' -f1)
 
 aws s3api head-bucket --bucket "$ARTIFACTS" >/dev/null 2>&1 || {
@@ -43,7 +48,7 @@ aws cloudformation package --region "$REGION" --template-file template.yaml \
 aws cloudformation deploy --region "$REGION" --stack-name $STACK \
   --template-file build/packaged.yaml --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
   --no-fail-on-empty-changeset \
-  --parameter-overrides "InviteSha256=$HASH" "AlertEmail=$EMAIL" "ModelId=$MODEL" "ModelProfile=$PROFILE"
+  --parameter-overrides "InviteSha256=$HASH" "AlertEmail=$EMAIL" "ModelId=$MODEL" "ModelProfile=$PROFILE" "EmailCodes=$CODES"
 
 out() { aws cloudformation describe-stacks --region "$REGION" --stack-name $STACK \
   --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }

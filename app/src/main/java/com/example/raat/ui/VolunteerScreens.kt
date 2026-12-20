@@ -83,6 +83,12 @@ interface VolunteerActions : ChatActions {
     fun openNgo(on: Boolean) {}
     fun ngoRegistered(name: String) {}
     fun join(name: String, code: String, blankets: Int, phone: String) {}
+    /** The email confirmed with a code: see EmailCode.kt. */
+    fun sendCode(address: String) {}
+    fun checkCode(code: String) {}
+    fun otherEmail() {}
+    fun dropEmail() {}
+    fun forgetMe() {}
     fun setTravel(mode: String) {}
     fun finishSetup() {}
     fun allowLocation() {}
@@ -162,7 +168,7 @@ fun PendingScreen(org: String, go: VolunteerActions) {
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     label: String, value: String, caps: KeyboardCapitalization, help: String? = null, error: Boolean = false,
     keys: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit,
 ) = OutlinedTextField(

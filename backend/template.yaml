@@ -24,9 +24,15 @@ Parameters:
     Type: String
     Default: "6"
     Description: Monthly cap for Bedrock, Transcribe and Location. Past it, rules take over.
+  EmailCodes:
+    Type: String
+    Default: "off"
+    AllowedValues: ["on", "off"]
+    Description: Whether volunteers and NGOs confirm an email address with a code. Off creates nothing for it.
 
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  CodesOn: !Equals [!Ref EmailCodes, "on"]
 
 Globals:
   Function:
@@ -100,6 +106,8 @@ Resources:
         Variables:
           INVITE_SHA256: !Ref InviteSha256
           STATE_MACHINE_ARN: !Ref Dispatch
+          EMAIL_POOL: !If [CodesOn, !Ref Emails, ""]
+          EMAIL_CLIENT: !If [CodesOn, !Ref EmailsClient, ""]
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
         - S3CrudPolicy: { BucketName: !Ref Audio }
@@ -109,10 +117,42 @@ Resources:
             - Effect: Allow
               Action: [states:SendTaskSuccess, "geo-places:ReverseGeocode", "geo-places:Suggest", "geo-routes:CalculateRoutes"]
               Resource: "*"
+            - !If
+              - CodesOn
+              - Effect: Allow
+                Action: ["cognito-idp:AdminCreateUser", "cognito-idp:AdminSetUserPassword", "cognito-idp:AdminDeleteUser", "cognito-idp:ListUsers"]
+                Resource: !GetAtt Emails.Arn
+              - !Ref AWS::NoValue
       Events:
         All:
           Type: HttpApi
           Properties: { ApiId: !Ref Api }
+
+  # Writes and sends the 6-digit codes, with Amazon's own address as the sender: free, and 50 a day. Nobody
+  # signs in here, and nobody can sign up but through Raat; an address is deleted once it is confirmed.
+  Emails:
+    Type: AWS::Cognito::UserPool
+    Condition: CodesOn
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-emails"
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
+      AccountRecoverySetting: { RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }] }
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: "Raat code · रात का कोड"
+        EmailMessage: >-
+          <p>Your code for Raat<br>रात के लिए आपका कोड</p>
+          <p style="font-size:32px;letter-spacing:6px"><b>{####}</b></p>
+          <p>Type it in Raat within an hour. Nobody from Raat will ever ask you for it. If you did not ask for
+          this, you can ignore it.</p>
+          <p>इसे एक घंटे के अंदर रात में लिखें। रात से कोई आपसे यह कोड कभी नहीं माँगेगा। अगर आपने यह नहीं माँगा, तो इसे छोड़ दें।</p>
+  EmailsClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: CodesOn
+    Properties: { UserPoolId: !Ref Emails }
 
   SiteFunction:
     Type: AWS::Serverless::Function

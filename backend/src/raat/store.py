@@ -7,6 +7,7 @@
   AREA#gh6    / REV     counter that makes "is this a duplicate?" race-free
   AREA#gh6    / INC#id  open incidents here (strongly consistent, unlike a GSI)
   ORG#id, CODE#code     NGOs and their volunteers: see orgs.py
+  EMAIL#hash  / META    a confirmed address, as a hash: see people.py
   GSI1: on-duty volunteers, shelters and incidents (by time) by 4-character geohash
 """
 import time
@@ -88,6 +89,11 @@ def update(kind, id_, expr, values=None, names=None, cond=None):
             return None
 
 
+def upsert(kind, id_, expr, values):
+    return table().update_item(Key={"pk": f"{kind}#{id_}", "sk": "META"}, UpdateExpression=expr,
+                               ExpressionAttributeValues=values, ReturnValues="ALL_NEW")["Attributes"]
+
+
 def put_new(item):
     try:
         table().put_item(Item=item, ConditionExpression="attribute_not_exists(pk)")
@@ -121,12 +127,24 @@ def add_event(inc_id, code, **data):
                   {":e": [event(code, **data)]})
 
 
-def bump_daily(owner, limit):
+def _day(owner, resets_at):
+    """Today's count for [owner]. The day begins at [resets_at] hours UTC."""
+    return {"pk": owner, "sk": time.strftime("DAY#%Y-%m-%d", time.gmtime(time.time() - resets_at * 3600))}
+
+
+def used_today(owner, resets_at=0):
+    return int((table().get_item(Key=_day(owner, resets_at)).get("Item") or {}).get("n", 0))
+
+
+def use_up(owner, limit, resets_at=0):
+    table().put_item(Item={**_day(owner, resets_at), "n": limit, "ttl": ttl(2)})
+
+
+def bump_daily(owner, limit, resets_at=0):
     """Count one report against today's limit. False when it is used up."""
-    day = time.strftime("%Y-%m-%d", time.gmtime())
     try:
         table().update_item(
-            Key={"pk": owner, "sk": f"DAY#{day}"},
+            Key=_day(owner, resets_at),
             UpdateExpression="ADD n :one SET #t = :t",
             ConditionExpression="attribute_not_exists(n) OR n < :max",
             ExpressionAttributeNames={"#t": "ttl"},

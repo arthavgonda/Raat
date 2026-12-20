@@ -10,7 +10,7 @@ import secrets
 import boto3
 from botocore.config import Config
 
-from . import chat, config, geo, orgs, routes, rules, store, worker
+from . import chat, config, geo, orgs, people, routes, rules, store, worker
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -67,6 +67,22 @@ def volunteer(me):
     return me
 
 
+def email_due(me):
+    return people.on() and not me.get("emailHash")
+
+
+def need_email(me, new=False):
+    """Before they volunteer or run an NGO, their email is confirmed with a code. People who joined before Raat
+    asked are let through on a day when Amazon will send no more codes: nobody is left in the cold over that."""
+    if email_due(me) and (new or people.codes_left()):
+        raise Http(403, "email_needed")
+
+
+def tonight(me):
+    """On duty, and heard from lately."""
+    return bool(me.get("onDuty")) and store.now() - int(me.get("lastSeen", 0)) <= config.DUTY_STALE_S
+
+
 # ------------------------------------------------------------- devices ---
 
 def register(_me, _body, _id):
@@ -98,10 +114,12 @@ def become_volunteer(me, body, _id):
         number = orgs.phone(body.get("phone"))
         if not number:
             raise Http(400, "bad_phone")
-        orgs.join(me, org, name, number)
+        need_email(me, new=True)
+        removed = orgs.join(me, org, name, number)
+        people.volunteers_here({**me, "orgId": org["id"]})
         store.update("DEV", me["id"], "SET blankets = :b" + (", travel = :t" if travel else ""),
                      {":b": blankets, **({":t": travel} if travel else {})})
-        if not code:
+        if not code and not removed:
             orgs.approve(org["id"], me["id"])
             return {"status": "volunteer", "org": org["name"]}
         return {"status": "pending", "org": org["name"]}
@@ -109,6 +127,8 @@ def become_volunteer(me, body, _id):
         raise Http(403, "bad_invite")
     if not name:
         raise Http(400, "bad_name")
+    need_email(me, new=True)
+    people.volunteers_here({**me, "role": "volunteer"})
     store.update("DEV", me["id"], "SET #r = :r, #n = :n, blankets = :b, onDuty = :f" + (", travel = :t" if travel else ""),
                  {":r": "volunteer", ":n": name, ":f": False, ":b": blankets, **({":t": travel} if travel else {})},
                  {"#r": "role", "#n": "name"})
@@ -136,7 +156,39 @@ def who_am_i(me, _body, _id):
     coord = me.get("coordOf") and orgs.get(me["coordOf"])
     still = coord and me["id"] in (coord.get("coordinators") or ())
     return {"role": me.get("role", "reporter"), "name": me.get("name", ""), "travel": me.get("travel", ""),
-            "org": org["name"] if org else "", "coordinates": coord["name"] if still else ""}
+            "org": org["name"] if org else "", "coordinates": coord["name"] if still else "",
+            # Asked of people who volunteer or run an NGO, with a pop-up if they joined before Raat asked.
+            "needsEmail": email_due(me) and bool(org or still or me.get("role") == "volunteer"),
+            "email": me.get("emailShown", ""),
+            # Their email was confirmed on another phone, which took over from this one.
+            "moved": bool(me.get("moved"))}
+
+
+def send_code(me, body, _id):
+    """A 6-digit code to the address they typed."""
+    email = people.address(body.get("email"))
+    if not people.on():
+        raise Http(404, "not_found")
+    if not email:
+        raise Http(400, "bad_email")
+    people.send_code(me["id"], email)
+    return {"ok": True}
+
+
+def check_code(me, body, _id):
+    """The code they were sent. What this phone may do comes back, as on a new phone it may be more than before."""
+    email = people.address(body.get("email"))
+    if not people.on():
+        raise Http(404, "not_found")
+    if not email:
+        raise Http(400, "bad_email")
+    people.check_code(me["id"], email, body.get("code"))
+    return who_am_i(people.confirmed(me, email, runs_ngo=body.get("for") == "ngo"), None, None)
+
+
+def forget_me(me, _body, _id):
+    people.forget(me)
+    return who_am_i({"id": me["id"]}, None, None)
 
 
 def org_by_code(_me, _body, code):
@@ -150,9 +202,12 @@ def org_by_code(_me, _body, code):
 # --------------------------------------------------------- coordinators ---
 
 def become_coordinator(me, body, _id):
+    need_email(me)  # before the link, which works once
     org = orgs.claim(me["id"], body.get("token"))
     if not org:
         raise Http(403, "bad_link")
+    if me.get("emailHash"):
+        store.update("EMAIL", me["emailHash"], "SET org = :o", {":o": org["id"]})
     return org_view({**me, "coordOf": org["id"]}, None, None)
 
 
@@ -168,9 +223,12 @@ def register_ngo(me, body, _id):
     old = me.get("coordOf") and orgs.get(me["coordOf"])
     if old and me["id"] in (old.get("coordinators") or ()):
         raise Http(409, "already_coordinator")
+    need_email(me, new=True)
     if not store.bump_daily(f"NGOS#{me['id']}", 2) or not store.bump_daily("NGOS", config.NGO_SIGNUPS_PER_DAY):
         raise Http(429, "daily_limit")
     org = orgs.register(me["id"], name, contact, number, city)
+    if me.get("emailHash"):
+        store.update("EMAIL", me["emailHash"], "SET org = :o", {":o": org["id"]})
     return org_view({**me, "coordOf": org["id"]}, None, None)
 
 
@@ -185,6 +243,7 @@ def coordinator(me):
     org = me.get("coordOf") and orgs.get(me["coordOf"])
     if not org or me["id"] not in (org.get("coordinators") or ()):
         raise Http(403, "not_a_coordinator")
+    need_email(me)  # the dashboard has volunteers' numbers and where people sleep
     return org
 
 
@@ -292,6 +351,8 @@ def set_duty(me, body, _id):
     # A coordinator follows the night on the dashboard; requests go to the NGO's volunteers, not to them.
     if me.get("coordOf"):
         raise Http(409, "runs_ngo")
+    if not tonight(me):  # already out when codes were switched on: they finish the night
+        need_email(me)
     lat, lng = _float(body, "lat", -90, 90), _float(body, "lng", -180, 180)
     store.update("DEV", me["id"],
                  "SET onDuty = :t, lat = :la, lng = :ln, lastSeen = :now, blankets = :b, "
@@ -305,11 +366,13 @@ def set_duty(me, body, _id):
 def poll_duty(me, _body, _id):
     """The most frequent call by far: one half-unit read when nothing is happening."""
     volunteer(me)
+    if email_due(me) and me.get("onDuty") and not tonight(me) and not me.get("activeIncident") and people.codes_left():
+        me = {**me, **set_duty(me, {}, None)}  # away since the codes were switched on: asked before the next request
     out = {"onDuty": bool(me.get("onDuty")), "blankets": me.get("blankets", 0),
            "name": me.get("name", ""), "offer": None, "job": None,
            "pollAfter": config.POLL_IDLE_S,
            # How far away they may be asked, drawn as a circle on the duty map.
-           "reachKm": config.travel(me.get("travel"))[1]}
+           "reachKm": config.travel(me.get("travel"))[1], "needsEmail": email_due(me)}
     if me.get("onDuty") and store.now() - me.get("lastSeen", 0) > config.DUTY_STALE_S // 3:
         store.update("DEV", me["id"], "SET lastSeen = :n", {":n": store.now()})
     if me.get("activeIncident"):
@@ -695,6 +758,9 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("GET", "/duty", poll_duty),
     ("GET", "/reports/([^/]+)", view_report),
     ("GET", "/me", who_am_i),
+    ("POST", "/me/delete", forget_me),
+    ("POST", "/email", send_code),
+    ("POST", "/email/check", check_code),
     ("GET", "/orgs/([^/]+)", org_by_code),
     ("GET", "/org", org_view),
     ("POST", "/coordinators", become_coordinator),
@@ -756,7 +822,7 @@ def handler(evt, _ctx=None):
                 body = dict(evt.get("queryStringParameters") or {})
             return reply(200, fn(me, body, arg))
         raise Http(404, "not_found")
-    except Http as e:
+    except (Http, people.Refused) as e:
         return reply(e.status, {"error": e.code})
     except Exception:
         log.exception("unhandled")

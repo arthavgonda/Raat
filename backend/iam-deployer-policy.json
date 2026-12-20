@@ -28,6 +28,9 @@
     { "Sid": "Budget", "Effect": "Allow", "Action": ["budgets:ViewBudget", "budgets:ModifyBudget",
                  "budgets:TagResource", "budgets:ListTagsForResource"],
       "Resource": "arn:aws:budgets::*:budget/raat-*" },
+    { "Sid": "EmailCodes", "Effect": "Allow", "Action": "cognito-idp:*",
+      "Resource": "arn:aws:cognito-idp:*:*:userpool/*" },
+    { "Sid": "EmailCodesNew", "Effect": "Allow", "Action": "cognito-idp:CreateUserPool", "Resource": "*" },
     { "Sid": "Model", "Effect": "Allow", "Action": ["bedrock:InvokeModel",
                  "aws-marketplace:ViewSubscriptions", "aws-marketplace:Subscribe"],
       "Resource": "*" }

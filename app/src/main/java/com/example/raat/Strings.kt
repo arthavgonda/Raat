@@ -78,6 +78,17 @@ class Strings(
     /** The reporter's number, for the volunteer who goes. */
     val cbAsk: String, val cbShare: String, val cbShared: (String) -> String, val cbTakeBack: String, val cbWho: String,
     val cbLeft: String, val whatsapp: String,
+    val email: EmailText,
+)
+
+/** Confirming an email with a code, and deleting everything again. */
+class EmailText(
+    val title: String, val body: String, val yours: String, val help: String, val send: String,
+    val codeTitle: String, val codeBody: (String) -> String, val codeLabel: String, val codeHelp: String, val check: String,
+    val again: String, val againIn: (Int) -> String, val other: String, val done: String,
+    val badEmail: String, val badCode: String, val oldCode: String, val tooManyCodes: String, val tooManyTries: String, val noCodes: String,
+    val moved: String, val yourDetails: String, val confirmed: (String) -> String,
+    val forget: String, val forgetNote: String, val sure: String, val forgotten: String,
 )
 
 data class PermText(val ask: String, val askWhy: String, val yes: String, val yesWhy: String, val no: String, val noWhy: String)
@@ -268,6 +279,35 @@ val English = Strings(
     firstReport = "Someone needs help now", firstVolunteer = "Volunteer with Raat",
     upTitle = "New in this version", upBody = "Raat needs this before your next request.", upLater = "Later", back = "Back", notNow = "Not now",
     chOffers = "Requests for help", chUpdates = "Your report", chWatching = "Running quietly",
+    email = EmailText(
+        title = "Confirm your email",
+        body = "Volunteers learn where people sleep, so Raat checks that each one is real. We'll send you a 6-digit code, just once.",
+        yours = "Your email",
+        help = "Nobody sees it. Raat keeps it scrambled, only to know you again on a new phone.",
+        send = "Send me the code",
+        codeTitle = "Type the code",
+        codeBody = { "We sent it to $it. It can take a minute, and may be in spam." },
+        codeLabel = "6-digit code",
+        codeHelp = "It works for an hour.",
+        check = "Confirm",
+        again = "Send it again",
+        againIn = { "Send it again in $it s" },
+        other = "Use another email",
+        done = "Email confirmed",
+        badEmail = "A code can't be sent there. Check the address.",
+        badCode = "That isn't the code. Check it and try again.",
+        oldCode = "That code doesn't work any more. Send a new one.",
+        tooManyCodes = "That's all the codes for today. Try again tomorrow.",
+        tooManyTries = "Too many tries today. Try again tomorrow.",
+        noCodes = "Raat can't send more codes right now. Try again after 2:30 in the afternoon.",
+        moved = "You confirmed your email on another phone, so you volunteer from that one now.",
+        yourDetails = "Your details",
+        confirmed = { "Email confirmed: $it" },
+        forget = "Delete my details",
+        forgetNote = "Deleting removes your name, number and email, and you stop volunteering. Reports you helped with keep your first name until they are deleted, within 30 days.",
+        sure = "Tap again to confirm",
+        forgotten = "Your details are deleted.",
+    ),
 )
 
 val Hindi = Strings(
@@ -453,6 +493,35 @@ val Hindi = Strings(
     firstReport = "किसी को अभी मदद चाहिए", firstVolunteer = "रात के स्वयंसेवक बनें",
     upTitle = "इस नए वर्ज़न में", upBody = "अगले अनुरोध से पहले रात को यह चाहिए।", upLater = "बाद में", back = "पीछे", notNow = "अभी नहीं",
     chOffers = "मदद के अनुरोध", chUpdates = "आपकी सूचना", chWatching = "चुपचाप चल रहा है",
+    email = EmailText(
+        title = "अपना ईमेल पक्का करें",
+        body = "स्वयंसेवकों को पता चलता है कि लोग कहाँ सोते हैं, इसलिए रात जाँचता है कि हर स्वयंसेवक असली है। हम 6 अंकों का कोड भेजेंगे, बस एक बार।",
+        yours = "आपका ईमेल",
+        help = "इसे कोई नहीं देखता। रात इसे बदले हुए रूप में रखता है, सिर्फ़ नए फ़ोन पर आपको पहचानने के लिए।",
+        send = "कोड भेजें",
+        codeTitle = "कोड लिखें",
+        codeBody = { "हमने इसे $it पर भेजा है। एक मिनट लग सकता है। स्पैम में भी देखें।" },
+        codeLabel = "6 अंकों का कोड",
+        codeHelp = "यह एक घंटे तक चलेगा।",
+        check = "पक्का करें",
+        again = "फिर से भेजें",
+        againIn = { "$it सेकंड में फिर से भेजें" },
+        other = "दूसरा ईमेल डालें",
+        done = "ईमेल पक्का हो गया",
+        badEmail = "वहाँ कोड नहीं भेजा जा सका। पता जाँच लें।",
+        badCode = "यह कोड सही नहीं है। जाँचकर फिर से लिखें।",
+        oldCode = "यह कोड अब नहीं चलेगा। नया मँगाएँ।",
+        tooManyCodes = "आज के सारे कोड भेजे जा चुके हैं। कल फिर कोशिश करें।",
+        tooManyTries = "आज बहुत बार कोशिश हो चुकी है। कल फिर कोशिश करें।",
+        noCodes = "रात अभी और कोड नहीं भेज सकता। दोपहर 2:30 बजे के बाद फिर कोशिश करें।",
+        moved = "आपने दूसरे फ़ोन पर अपना ईमेल पक्का किया है, इसलिए अब आप उसी फ़ोन से मदद करेंगे।",
+        yourDetails = "आपकी जानकारी",
+        confirmed = { "पक्का किया हुआ ईमेल: $it" },
+        forget = "मेरी जानकारी मिटाएँ",
+        forgetNote = "मिटाने पर आपका नाम, नंबर और ईमेल हट जाएँगे और आप स्वयंसेवक नहीं रहेंगे। जिन सूचनाओं में आपने मदद की, उनमें आपका नाम उनके मिटने तक रहेगा, यानी ज़्यादा से ज़्यादा 30 दिन।",
+        sure = "पक्का करने के लिए फिर दबाएँ",
+        forgotten = "आपकी जानकारी मिटा दी गई है।",
+    ),
 )
 
 fun stringsFor(lang: Lang) = if (lang == Lang.HI) Hindi else English

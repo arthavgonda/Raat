@@ -18,11 +18,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
 
 enum class Fail { LOCATION, NETWORK, LIMIT, BUSY, MIC }
-enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION, CHAT_CLOSED, BAD_PHOTO, RUNS_NGO }
+enum class Notice { TAKEN, EXPIRED, BAD_INVITE, BAD_PHONE, ALREADY_VOLUNTEER, REMOVED, OFFLINE, NEED_LOCATION, CHAT_CLOSED, BAD_PHOTO, RUNS_NGO,
+    BAD_EMAIL, BAD_CODE, OLD_CODE, TOO_MANY_CODES, TOO_MANY_TRIES, NO_CODES, MOVED, FORGOTTEN }
+
+/** What the server refused until their email is confirmed with a code, done once it is. */
+enum class EmailAsk { JOIN, DUTY }
 
 sealed interface Draft {
     data object None : Draft
@@ -70,6 +75,10 @@ data class State(
     val ngoOpen: Boolean = false,
     /** Opened from an NGO's join link: its code, and its name once looked up. */
     val joinCode: String = "", val joinOrg: String = "",
+    /** The server asks for an email confirmed with a code before they go on; and the one confirmed, masked. */
+    val needsEmail: Boolean = false, val email: String = "",
+    /** What is waiting for it; where the code was sent, empty until it was; and when. */
+    val emailAsk: EmailAsk? = null, val codeTo: String = "", val codeAt: Long = 0,
     /** Opened from a coordinator's link: passed on to the NGO page, which signs them in. */
     val coordLink: String = "",
 )
@@ -158,7 +167,11 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         }
     }
 
-    private fun act(block: suspend () -> Unit) = scope.launch {
+    /** What was refused until their email is confirmed, to carry on with afterwards. */
+    private var refused: (suspend () -> Unit)? = null
+
+    /** [ask]: for what the server may refuse until then. */
+    private fun act(ask: EmailAsk? = null, block: suspend () -> Unit) = scope.launch {
         if (state.value.busy) return@launch
         revision++
         state.update { it.copy(busy = true, notice = null) }
@@ -167,7 +180,18 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiError) {
+            if (e.code == "email_needed" && ask != null) {
+                refused = block
+                state.update { it.copy(needsEmail = true, emailAsk = ask) }
+                return@launch
+            }
             val notice = when (e.code) {
+                "bad_email" -> Notice.BAD_EMAIL
+                "bad_code" -> Notice.BAD_CODE
+                "old_code" -> Notice.OLD_CODE
+                "too_many_codes" -> Notice.TOO_MANY_CODES
+                "too_many_tries" -> Notice.TOO_MANY_TRIES
+                "no_codes_today" -> Notice.NO_CODES
                 "taken" -> Notice.TAKEN
                 "expired", "not_yours" -> Notice.EXPIRED
                 "bad_invite" -> Notice.BAD_INVITE
@@ -373,7 +397,11 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
 
     /** The page inside the app says which NGO this phone now runs. */
     fun ngoRegistered(name: String) {
-        if (name.isBlank() || name == state.value.ngo) return
+        if (name == state.value.ngo) return
+        if (name.isBlank()) {  // its coordinator deleted their details
+            prefs.edit().remove("ngo").apply()
+            return state.update { it.copy(ngo = "", ngoOpen = false) }
+        }
         prefs.edit().putString("ngo", name).apply()
         state.update { it.copy(ngo = name) }
         // Running an NGO takes this phone off duty: its volunteers are asked, and the coordinator watches the dashboard.
@@ -395,7 +423,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
 
     // ------------------------------------------------------- volunteering ---
 
-    fun join(name: String, code: String, blankets: Int, phone: String = "") = act {
+    fun join(name: String, code: String, blankets: Int, phone: String = "") = act(EmailAsk.JOIN) {
         val travel = state.value.travel
         val r = api.post("/volunteers", "name" to name.trim(), "inviteCode" to code.trim(), "blankets" to blankets,
             "phone" to phone.trim(), *(if (travel.isEmpty()) arrayOf() else arrayOf("travel" to travel)))
@@ -436,8 +464,9 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
     fun otherCode() = state.update { it.copy(pending = "", joinCode = "", joinOrg = "") }
 
     /** Approval and removal happen on the coordinator's phone; this is how this one finds out. */
-    private suspend fun whoAmI() {
-        val me = authed { api.get("/me") }
+    private suspend fun whoAmI() = knownAs(authed { api.get("/me") })
+
+    private fun knownAs(me: JSONObject) {
         val volunteer = me.optString("role") == "volunteer"
         val pending = if (me.optString("role") == "pending") me.optString("org") else ""
         val org = if (volunteer) me.optString("org") else ""
@@ -448,11 +477,55 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         val removed = state.value.isVolunteer && !volunteer
         state.update {
             it.copy(isVolunteer = volunteer, pending = pending, memberOrg = org, travel = travel, known = true,
-                duty = if (removed) Duty() else it.duty, notice = if (removed) Notice.REMOVED else it.notice)
+                duty = if (removed) Duty() else if (it.duty.name.isEmpty()) it.duty.copy(name = me.optString("name")) else it.duty,
+                needsEmail = me.optBoolean("needsEmail"), email = me.optString("email"),
+                notice = if (!removed) it.notice else if (me.optBoolean("moved")) Notice.MOVED else Notice.REMOVED)
         }
     }
 
-    fun setDuty(on: Boolean, blankets: Int) = act {
+    // ----------------------------------------------------------- email ---
+
+    fun sendCode(address: String) = act {
+        api.post("/email", "email" to address.trim())
+        state.update { it.copy(codeTo = address.trim(), codeAt = System.currentTimeMillis()) }
+    }
+
+    fun otherEmail() = state.update { it.copy(codeTo = "", notice = null) }
+
+    /** Not now: back to what they were doing before. */
+    fun dropEmail() {
+        refused = null
+        state.update { it.copy(emailAsk = null, codeTo = "", notice = null) }
+    }
+
+    /** Right: whatever was waiting for it carries on. On a new phone they may have their old place back already. */
+    fun checkCode(code: String) = act {
+        val was = state.value
+        knownAs(api.post("/email/check", "email" to was.codeTo, "code" to code, "for" to "volunteer"))
+        val next = refused
+        refused = null
+        try {
+            if (was.emailAsk == EmailAsk.JOIN && state.value.run { isVolunteer || pending.isNotEmpty() }) {
+                prefs.edit().putBoolean("welcomed", true).apply()
+                state.update { it.copy(setup = true, welcomed = true) }
+            } else next?.invoke()
+        } finally {
+            state.update { it.copy(emailAsk = null, codeTo = "", codeAt = 0) }
+        }
+    }
+
+    /** Name, number, email, place with an NGO: gone from the server and from here. Their reports stay theirs to follow. */
+    fun forgetMe() = act {
+        api.post("/me/delete")
+        locator.stop()
+        prefs.edit().remove("volunteer").remove("pending").remove("memberOrg").remove("travel").remove("onboarded").apply()
+        state.update {
+            it.copy(isVolunteer = false, pending = "", memberOrg = "", travel = "", onboarded = 0, setup = false, duty = Duty(),
+                needsEmail = false, email = "", joinCode = "", joinOrg = "", notice = Notice.FORGOTTEN)
+        }
+    }
+
+    fun setDuty(on: Boolean, blankets: Int) = act(EmailAsk.DUTY) {
         if (!on) {
             api.post("/duty", "onDuty" to false)
             state.update { it.copy(duty = it.duty.copy(onDuty = false, offer = null)) }
@@ -572,7 +645,8 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
                     if (e.status == 404 && at == revision) clearReport()
                 }
             }
-            if (state.value.pending.isNotEmpty()) {
+            // Waiting to be approved, or the server could not be asked when the app opened.
+            if (state.value.run { pending.isNotEmpty() || isVolunteer && !known }) {
                 whoAmI()
                 waits += if (state.value.isVolunteer) 1 else 20
             }
@@ -581,7 +655,9 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
                     authed { api.post("/duty", "onDuty" to true, "lat" to it.lat, "lng" to it.lng) }
                     sentFrom = it
                 }
-                val d = parseDuty(authed { api.get("/duty") }, System.currentTimeMillis())
+                val json = authed { api.get("/duty") }
+                val d = parseDuty(json, System.currentTimeMillis())
+                state.update { it.copy(needsEmail = json.optBoolean("needsEmail")) }
                 // While off duty the stepper on screen is ahead of the server.
                 if (at == revision) setDutyState(
                     if (d.onDuty || d.job != null) d else d.copy(blankets = state.value.duty.blankets),
@@ -594,6 +670,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
             return 8
         } catch (e: ApiError) {
             if (e.code == "not_a_volunteer") runCatching { whoAmI() }  // the NGO removed them
+            if (e.code == "email_needed") state.update { it.copy(needsEmail = true, duty = it.duty.copy(onDuty = false)) }
             return 15
         }
         return waits.filter { it > 0 }.minOrNull() ?: 10

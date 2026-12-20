@@ -7,6 +7,12 @@ STATE_MACHINE_ARN = os.environ.get("STATE_MACHINE_ARN", "")
 MODEL_ID = os.environ.get("MODEL_ID", "global.anthropic.claude-haiku-5-5")
 INVITE_SHA256 = os.environ.get("INVITE_SHA256", "")
 NGO_SIGNUPS_PER_DAY = 30  # NGOs that may sign themselves up in a day, across the service
+# Email codes for volunteers and NGOs (people.py): the Cognito pool that sends them. Empty: off.
+EMAIL_POOL = os.environ.get("EMAIL_POOL", "")
+EMAIL_CLIENT = os.environ.get("EMAIL_CLIENT", "")
+CODES_PER_DAY = 45  # across the service; without SES, Cognito sends 50 a day for the whole account
+CODES_EACH_PER_DAY = 5  # for one phone, and to one address
+CODE_TRIES_PER_DAY = 15
 EMERGENCY_NUMBER = os.environ.get("EMERGENCY_NUMBER", "112")
 USE_LOCATION = os.environ.get("USE_LOCATION", "1") == "1"
 

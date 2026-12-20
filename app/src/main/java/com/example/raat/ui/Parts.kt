@@ -1,5 +1,9 @@
 package com.example.raat.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -214,4 +218,14 @@ fun EmergencyBar(onCall: () -> Unit, modifier: Modifier = Modifier) {
             Text(s.call112, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
     }
+}
+
+/**
+ * Stops taps, for what lies behind a sheet and for the sheet itself. Not clickable(): that makes everything inside
+ * one button to a screen reader, and a sheet's title inside it crashes the app while one is on.
+ */
+@Composable
+fun Modifier.stopsTaps(onTap: () -> Unit = {}): Modifier {
+    val now by rememberUpdatedState(onTap)
+    return pointerInput(Unit) { detectTapGestures { now() } }
 }

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.max
 import org.json.JSONArray
 import org.json.JSONObject
 import com.example.raat.Draft
+import com.example.raat.EmailAsk
 import com.example.raat.Lang
 import com.example.raat.LocalLang
 import com.example.raat.LocalStrings
@@ -243,7 +244,8 @@ fun RaatScreen(
     // Put off with "Later": asked again next time the app opens, if something needed is still missing.
     var later by rememberSaveable { mutableStateOf(false) }
     var firstPage by rememberSaveable(startPage) { mutableIntStateOf(startPage) }
-    val popUp = !later && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
+    // Going on duty without a confirmed email brings it back at once.
+    val popUp = (!later || state.emailAsk == EmailAsk.DUTY) && (here == At.DUTY || here == At.PENDING) && popUpDue(state, perms)
     // The permission pop-up: one a page asked for, or one the app opened itself.
     var asked by remember { mutableStateOf<PermAsk?>(null) }
     val permsNow by rememberUpdatedState(perms)
@@ -333,10 +335,10 @@ fun RaatScreen(
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .height(maxOf(14.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())).ribbed(lerp(ground, Color.Black, .22f)))
         AnimatedVisibility(popUp, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
-            NewStepsSheet(state, perms, state.busy, go) { later = true; go.finishSetup() }
+            NewStepsSheet(state, perms, state.busy, go) { later = true; go.dropEmail(); go.finishSetup() }
         }
         AnimatedVisibility(profileOpen, enter = fadeIn(tween(200)) + slideInVertically(tween(360)) { it / 4 }, exit = fadeOut(tween(160))) {
-            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }, go::setLook, { go.openNgo(true) }) { profileOpen = false }
+            ProfileSheet(state, volunteering, { profileOpen = false; setVolunteering(it) }, go::setLook, { go.openNgo(true) }, { profileOpen = false; setVolunteering(false); go.forgetMe() }) { profileOpen = false }
         }
         // Over everything but an incoming request, which always comes first.
         PermissionPopup((asked ?: ownAsk).takeIf { here != At.OFFER }, perms, { p ->
@@ -381,7 +383,10 @@ private fun NoticeBar(n: Notice, dismiss: () -> Unit) {
         Notice.REMOVED -> s.removed
         Notice.CHAT_CLOSED -> s.chatClosed
         Notice.BAD_PHOTO -> s.badPhoto
-        Notice.BAD_INVITE, Notice.BAD_PHONE -> return // shown beside the field instead
+        Notice.MOVED -> s.email.moved
+        Notice.FORGOTTEN -> s.email.forgotten
+        Notice.BAD_INVITE, Notice.BAD_PHONE, Notice.BAD_EMAIL, Notice.BAD_CODE, Notice.OLD_CODE, Notice.TOO_MANY_CODES,
+        Notice.TOO_MANY_TRIES, Notice.NO_CODES -> return // shown beside the field instead
     }
     Text(
         text,

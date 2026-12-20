@@ -595,3 +595,8 @@ body.emergency::after { background-color: var(--deep); }
 .pick-pin:active { cursor: grabbing; }
 @keyframes pick-drop { from { transform: translateY(-30px) rotate(-45deg); opacity: 0; } }
 .picker > .patch { align-self: flex-start; }
+/* The email code: six figures, set apart to be read off one by one. */
+.field .digits { font-size: 28px; line-height: 34px; letter-spacing: .32em; text-align: center; }
+.tickline { display: flex; align-items: center; gap: 8px; color: var(--rani); }
+.yours { margin-top: 4px; }
+.yours .link { align-self: flex-start; text-decoration: underline; text-underline-offset: 3px; }

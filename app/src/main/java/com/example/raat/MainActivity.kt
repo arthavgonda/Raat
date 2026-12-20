@@ -256,6 +256,11 @@ class MainActivity : ComponentActivity(), Actions {
     override fun newReport() = repo.clearReport()
 
     override fun join(name: String, code: String, blankets: Int, phone: String) { repo.join(name, code, blankets, phone) }
+    override fun sendCode(address: String) { repo.sendCode(address) }
+    override fun checkCode(code: String) { repo.checkCode(code) }
+    override fun otherEmail() = repo.otherEmail()
+    override fun dropEmail() = repo.dropEmail()
+    override fun forgetMe() { repo.forgetMe() }
     override fun otherCode() = repo.otherCode()
     override fun setBlankets(n: Int) = repo.setBlankets(n)
     override fun setDuty(on: Boolean) {

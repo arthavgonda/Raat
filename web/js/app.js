@@ -733,6 +733,17 @@ const screens = {
   },
 
   /** An NGO signs itself up: its dashboard and join code at once; Raat phones to check it. */
+  /** Their email, confirmed with a code, before they join, register an NGO or open a coordinator's link. */
+  email() {
+    const part = emailPart(true), press = main("", part.press);
+    const back = h("button", { className: "round", type: "button", "aria-label": t.back, onclick: () => S.codeTo ? core.otherEmail() : core.dropEmail() }, icon("back", 24));
+    return {
+      top: [h("div", { className: "stepbar" }, back, S.emailAsk === "join" && dots(0)), part.el],
+      bottom: [press],
+      update() { part.update(press); },
+    };
+  },
+
   register() {
     const ready = () => { submit.disabled = S.busy || name.value.trim().length < 3 || !contact.value.trim() || digits(phone.value) < 10; };
     const name = h("input", { maxLength: 60, autocomplete: "organization", oninput: ready });
@@ -842,7 +853,9 @@ const screens = {
       h("div", { className: "row" }, button("patch main small", t.shareLink, shareJoin, "share")),
       h("h2", { className: "strong" }, t.joinNextTitle), next, h("div", { className: "row end" }, sure(t.newCode, core.newJoinCode))),
     h("h2", { className: "strong" }, t.waiting), waiting, none[0], h("h2", { className: "strong" }, t.volunteers), joined, none[1]);
-    const person = m => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name), h("a", { className: "note", href: "tel:" + m.phone }, m.phone),
+    // In the Android app this page has no profile of its own.
+    if (core.inApp) peopleBox.append(rule(), yourDetails());
+    const person = m => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name), m.removedBefore && note(t.removedBefore, "warn"), h("a", { className: "note", href: "tel:" + m.phone }, m.phone),
       note(m.status === "pending" ? t.joinedAgo(ago(m.at)) : [m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? `${t.stOn}, ${t.lastSeenAgo(m.seenMin)}` : t.stOff, t.blanketsN(m.blankets ?? 0)].join(", "))),
     h("div", { className: "acts" }, m.status === "pending" && button("patch quiet small", t.approve, () => core.approve(m.id)), sure(t.remove, () => core.removeMember(m.id))));
 
@@ -1308,8 +1321,59 @@ function stepBar() {
     if (STEPS[setupAt] === "permissions" && permAt > 0) permAt--; else setupAt--;
     draw();
   } }, icon("back", 24));
-  return h("div", { className: "stepbar" }, back, h("div", { className: "dots", role: "img", "aria-label": t.obStep(setupAt + 1, STEPS.length) },
-    STEPS.map((_, i) => h("i", { className: i <= setupAt ? "on" : "" }))));
+  return h("div", { className: "stepbar" }, back, dots(setupAt));
+}
+const dots = at => h("div", { className: "dots", role: "img", "aria-label": t.obStep(at + 1, STEPS.length) },
+  STEPS.map((_, i) => h("i", { className: i <= at ? "on" : "" })));
+
+let emailDraft = "";
+const EMAIL_WRONG = ["badEmail", "badCode", "oldCode", "tooManyCodes", "tooManyTries", "noCodesToday"];
+/**
+ * Where the code goes, then the code, with one button for both: press() does what its label says. On a page of its
+ * own at sign-up, and in the pop-up for those who joined before Raat asked.
+ */
+function emailPart(big) {
+  const enter = f => e => { if (e.key === "Enter") { e.preventDefault(); f(); } };
+  const address = h("input", { type: "email", inputMode: "email", autocomplete: "email", autocapitalize: "off", spellcheck: false, maxLength: 254, value: emailDraft,
+    oninput: () => { emailDraft = address.value; draw(); } });
+  const code = h("input", { inputMode: "numeric", autocomplete: "one-time-code", maxLength: 7, className: "code digits",
+    oninput: () => { draw(); if (digits(code.value) === 6) press(); } });
+  const help = note(""), codeHelp = note(""), sentTo = body("", "soft");
+  const again = link("", () => { code.value = ""; core.sendCode(S.codeTo); });
+  const ngo = S.tab === "ngo" || S.registering || S.emailAsk === "ngo" || S.emailAsk === "link";
+  const title = words => big ? rising(words) : h("h2", { className: "strong" }, words);
+  const ask = h("div", { className: "stack" }, title(t.emailTitle), body(ngo ? t.emailBodyNgo : t.emailBody, "soft"), field(t.yourEmail, address, help));
+  const type = h("div", { className: "stack" }, title(t.codeTitle), sentTo, field(t.codeLabel, code, codeHelp),
+    h("div", { className: "row wrap" }, again, link(t.otherEmail, () => { code.value = ""; core.otherEmail(); })));
+  const done = h("p", { className: "strong tickline" }, icon("check", 22), h("span", {}, t.emailDone));
+  const ready = () => !S.busy && (S.codeTo ? digits(code.value) === 6 : /^\S+@\S+\.\S+$/.test(address.value.trim()));
+  function press() {
+    if (!ready()) return;
+    if (S.codeTo) core.checkCode(code.value); else core.sendCode(address.value);
+  }
+  address.addEventListener("keydown", enter(press));
+  code.addEventListener("keydown", enter(press));
+  let sent = null;
+  return { el: h("div", {}, ask, type, done), press, update(b) {
+    const waiting = !!S.codeTo, finished = !S.needsEmail, wrong = EMAIL_WRONG.includes(S.notice) ? t[S.notice] : "";
+    hide(ask, finished || waiting);
+    hide(type, finished || !waiting);
+    hide(done, !finished);
+    text(sentTo, t.codeBody(S.codeTo));
+    for (const [el, fine] of [[help, t.emailHelp], [codeHelp, t.codeHelp]]) { text(el, wrong || fine); el.classList.toggle("warn", !!wrong); }
+    const left = core.codeWait();
+    text(again, left ? t.codeAgainIn(left) : t.codeAgain);
+    again.disabled = S.busy || left > 0;
+    if (b && !finished) { text(b.querySelector("span"), waiting ? t.codeCheck : t.codeSend); b.disabled = !ready(); }
+    if (sent !== null && sent !== S.codeTo && !finished) (waiting ? code : address).focus({ preventScroll: true });
+    sent = S.codeTo;
+  } };
+}
+
+/** What is kept about them, and a way to have it deleted. */
+function yourDetails(before = () => {}) {
+  return h("div", { className: "stack yours" }, h("p", { className: "looks-title" }, t.yourDetails), S.email && note(t.emailIs(S.email)),
+    note(S.coordinator ? t.forgetNoteNgo : t.forgetNote), sure(t.forget, () => { before(); core.forgetMe(); }));
 }
 
 function choice(label, onclick, ico) {
@@ -1356,18 +1420,29 @@ function howPart(big) {
 
 /** For volunteers who joined on an older version: only what this version needs and they lack. Never over a request or a job. */
 function newSteps() {
-  const asking = core.needs(), travel = asking.includes("travel") && travelPart(false), perms = asking.includes("permissions") && permsPart(true, false);
-  const done = main(t.upDone, core.finishSetup), later = link(t.upLater, () => { putOff = true; core.finishSetup(); });
+  const asking = core.needs(), email = asking.includes("email") && emailPart(false), travel = asking.includes("travel") && travelPart(false), perms = asking.includes("permissions") && permsPart(true, false);
+  // Only an email is missing: once it is confirmed there is nothing left to press.
+  const only = asking.length === 1 && email;
+  const done = main(t.upDone, () => email && S.needsEmail ? email.press() : core.finishSetup()), later = link(t.upLater, () => {
+    putOff = true;
+    core.dropEmail();
+    // An NGO's dashboard stays shut until then.
+    if (S.tab === "ngo") return S.org ? null : core.inApp ? core.leaveApp() : core.openTab("report");
+    if (!only) core.finishSetup();
+  });
   const el = h("dialog", { className: "sheet", "aria-label": t.upTitle },
-    h("div", { className: "scroll" }, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, t.upTitle), travel && [note(t.upBody), travel.el],
+    h("div", { className: "scroll" }, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, t.upTitle),
+      (email || travel) && note(S.tab === "ngo" ? t.upBodyNgo : t.upBody), email && email.el, travel && [email && rule(), travel.el],
       perms && [rule(), perms.el], asking.includes("how") && [rule(), howPart(false)]),
     h("div", { className: "acts" }, done, later));
   el.addEventListener("cancel", e => { e.preventDefault(); later.click(); });
   document.body.append(el);
   el.showModal();
   return { el, update() {
-    travel?.update();
-    perms?.update();
+    travel && travel.update();
+    perms && perms.update();
+    if (email && S.needsEmail) return email.update(done);
+    if (email) { email.update(); text(done.querySelector("span"), t.upDone); }
     done.disabled = S.busy || (asking.includes("travel") && !S.travel);
   } };
 }
@@ -1384,6 +1459,7 @@ function where() {
   if (S.duty.offer) return "offer";
   if (S.draft?.kind === "recording") return "listen";
   if (S.draft?.kind === "sending") return "send";
+  if (["ngo", "link"].includes(S.emailAsk) || (S.emailAsk === "join" && S.tab === "volunteer")) return "email";
   if (S.registering) return "register";
   if (S.chatOpen && core.thread()) return "chat";
   // The first time Raat opens here: report, or volunteer.
@@ -1430,7 +1506,7 @@ function scene(here) {
       return { pattern: fromId(o.id), rows: at => Math.max(0, o.expiresAt - at) / 1000 / (o.offerSeconds ?? 60) * .74 * ROWS, space: .76 };
     }
     case "job": case "beds": return { pattern: fromId(S.duty.job.id), visible: .36 };
-    case "first": case "setup": case "pending": case "register": return { pattern: House, visible: .36 };
+    case "first": case "setup": case "pending": case "register": case "email": return { pattern: House, visible: .36 };
     case "chat": return { pattern: House, visible: 0 };
     case "ngo": return { pattern: House, visible: 0 };
     case "duty": return { pattern: House, dye: S.duty.onDuty ? 1 : 0, wind: S.duty.onDuty ? 1 : .35 };
@@ -1533,17 +1609,19 @@ function draw() {
   const step = [S.report?.status, j?.status].join();
   if (step !== draw.step) stage.stir();
   draw.step = step;
-  const notice = S.notice && !["badInvite", "badPhone"].includes(S.notice) ? t[S.notice] : "";
-  text($("notice"), notice);
-  hide($("notice"), !notice);
   // Who you are, and the way to the other side. Hidden while one thing needs all the attention.
-  hide($("me"), ["offer", "listen", "send", "emergency", "first", "register", "chat"].includes(here));
+  hide($("me"), ["offer", "listen", "send", "emergency", "first", "register", "email", "chat"].includes(here));
   core.attend(t);
   // Put off with "Later": asked again next visit if something needed is still missing.
-  const due = !putOff && (here === "duty" || here === "pending") && core.popUpDue();
-  if (due && !sheet) sheet = newSteps();
+  // Going on duty without an email, or opening the dashboard, brings it back at once.
+  const due = (!putOff || S.emailAsk === "duty" || (here === "ngo" && !S.org)) && ["duty", "pending", "ngo"].includes(here) && core.popUpDue();
+  if (due && !sheet) { putOff = false; sheet = newSteps(); }
   if (!due && sheet) { sheet.el.close(); sheet.el.remove(); sheet = null; }
   sheet?.update();
+  // Said beside the field it is about, where there is one.
+  const notice = S.notice && !["badInvite", "badPhone"].includes(S.notice) && !(EMAIL_WRONG.includes(S.notice) && (sheet || here === "email")) ? t[S.notice] : "";
+  text($("notice"), notice);
+  hide($("notice"), !notice);
 }
 
 $("language").onclick = () => core.setLang(S.lang === "hi" ? "en" : "hi");
@@ -1664,7 +1742,8 @@ function profile() {
         S.coordinator && row("ngo", "share", t.meNgo, S.coordinator)),
       h("p", { className: "looks-title" }, t.look),
       h("div", { className: "looks", role: "group", "aria-label": t.look }, ...looks),
-      !S.coordinator && link(t.registerNgoLink, () => { shut(); core.setRegistering(true); })),
+      !S.coordinator && link(t.registerNgoLink, () => { shut(); core.setRegistering(true); }),
+      (core.joined() || S.coordinator) && yourDetails(shut)),
     h("div", { className: "acts" }, link(t.close, shut)));
   el.addEventListener("cancel", e => { e.preventDefault(); shut(); });
   el.addEventListener("click", e => { if (e.target === el) shut(); });

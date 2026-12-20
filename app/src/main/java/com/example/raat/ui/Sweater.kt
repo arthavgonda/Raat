@@ -255,18 +255,18 @@ fun initialOf(s: State) = s.duty.name.trim().takeIf { s.joined && it.isNotEmpty(
  * screen: most people only ever do one of the two.
  */
 @Composable
-fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, setLook: (String) -> Unit = {}, openNgo: () -> Unit = {}, close: () -> Unit) {
+fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, setLook: (String) -> Unit = {}, openNgo: () -> Unit = {}, forget: () -> Unit = {}, close: () -> Unit) {
     val str = LocalStrings.current
     val type = MaterialTheme.typography
     BackHandler(onBack = close)
     Box(
         Modifier.fillMaxSize().background(Kohl.copy(alpha = .72f))
-            .clickable(remember { MutableInteractionSource() }, null, onClick = close).statusBarsPadding().padding(top = 28.dp),
+            .stopsTaps(close).statusBarsPadding().padding(top = 28.dp),
         Alignment.BottomCenter,
     ) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Pine).knitted()
-                .stitched(Rani, 28.dp, 6.dp).clickable(remember { MutableInteractionSource() }, null) {}
+                .stitched(Rani, 28.dp, 6.dp).stopsTaps()
                 .navigationBarsPadding().semantics { paneTitle = str.profile }
                 .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 10.dp),
         ) {
@@ -301,6 +301,7 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, set
                     }
                 }
                 if (s.ngo.isEmpty()) LinkButton(str.registerNgo, { close(); openNgo() }, Modifier.align(Alignment.CenterHorizontally))
+                if (s.joined) YourDetails(s, forget)
             }
             LinkButton(str.close, close, Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
         }

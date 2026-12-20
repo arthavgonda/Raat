@@ -40,4 +40,13 @@ class OnboardingTest {
         assertFalse(popUpDue(older.copy(setup = true), all))
         assertFalse(popUpDue(older.copy(known = false), all))
     }
+
+    @Test fun anEmailIsAskedWhenTheServerSaysSo() {
+        val done = older.copy(travel = "foot", onboarded = ONBOARDING_VERSION)
+        assertTrue(popUpDue(done.copy(needsEmail = true), all))
+        assertEquals(listOf(Need.EMAIL), needs(done.copy(needsEmail = true), all)) // nothing they have done already
+        assertEquals(listOf(Need.EMAIL, Need.TRAVEL, Need.HOW), needs(older.copy(needsEmail = true), all))
+        assertTrue(popUpDue(done.copy(needsEmail = true, known = false), all)) // the duty poll said it first
+        assertFalse(popUpDue(State(known = true, needsEmail = true), all))     // reporters are never asked
+    }
 }

@@ -42,6 +42,9 @@ export const S = {
   registering: linkNgo,
   // travel: foot, cycle, bike or car. onboarded: the last version of the introduction this browser went through.
   // setup: joined just now, the rest of the introduction follows. known: the server has said who this is.
+  // needsEmail: the server asks for an email confirmed with a code before they go on. email: the one confirmed, masked.
+  // emailAsk: what was refused for want of one ("join", "ngo", "link" or "duty"), done once it is. codeTo: where the code went.
+  needsEmail: false, email: "", emailAsk: "", codeTo: "", codeAt: 0,
   travel: saved("travel") ?? "", onboarded: +(saved("onboarded") ?? 0), setup: false, known: false,
   // Past the first screen. Anyone who used Raat here before, or came from a join or coordinator link, already is.
   welcomed: saved("welcomed") === "1" || !!saved("token") || !!linkJoin || !!linkCoord || linkNgo,
@@ -74,6 +77,8 @@ export const joined = () => S.member || !!S.pending;
 /** Checked again on every visit. Travel is needed for dispatch; the rest is asked once per version. */
 export function needs() {
   const n = [];
+  if (S.needsEmail) n.push("email");
+  if (!joined()) return n;
   if (!S.travel) n.push("travel");
   // Blocked counts too: the page says where to turn it back on.
   if (["ask", "off"].includes(S.perms.location) || ["ask", "off"].includes(S.perms.notify)) n.push("permissions");
@@ -82,9 +87,10 @@ export function needs() {
 }
 /** Someone who joined on an older version, with something missing: a pop-up, not the whole introduction. */
 export function popUpDue() {
-  if (!joined() || S.setup || !S.known) return false;
+  if (S.emailAsk === "duty" || (S.tab === "ngo" && S.coordinator)) return S.needsEmail;
+  if (!joined() || S.setup || !(S.known || S.needsEmail)) return false;
   const n = needs();
-  return n.includes("travel") || (S.onboarded < ONBOARDING_VERSION && n.length > 0);
+  return n.includes("email") || n.includes("travel") || (S.onboarded < ONBOARDING_VERSION && n.length > 0);
 }
 
 let listener = () => {};
@@ -133,16 +139,25 @@ async function ask(method, path, body) {
 
 let revision = 0; // bumped by every action, so a poll that started earlier cannot undo it
 
-async function act(work) {
+// What was refused until their email is confirmed, to carry on with afterwards.
+let refused = null;
+
+/** kind: for what the server may refuse until an email is confirmed. See [S.emailAsk]. */
+async function act(work, kind) {
   if (S.busy) return;
   revision++;
   set({ busy: true, notice: null });
   try {
     await work();
   } catch (e) {
+    if (e.code === "email_needed" && kind) {
+      refused = work;
+      return set({ needsEmail: true, emailAsk: kind });
+    }
     const notice = { taken: "taken", expired: "expired", not_yours: "expired", bad_invite: "badInvite", bad_phone: "badPhone",
       already_volunteer: "alreadyVolunteer", bad_link: "badLink", not_a_coordinator: "notCoordinator", not_found: "gone",
-      not_unfilled: "alreadyAsking", chat_closed: "chatClosed", bad_photo: "badPhoto", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany", runs_ngo: "runsNgo" }[e.code] ?? "offline";
+      not_unfilled: "alreadyAsking", chat_closed: "chatClosed", bad_photo: "badPhoto", bad_name: "badName", already_coordinator: "alreadyCoordinator", daily_limit: "tooMany", runs_ngo: "runsNgo",
+      bad_email: "badEmail", bad_code: "badCode", old_code: "oldCode", too_many_codes: "tooManyCodes", too_many_tries: "tooManyTries", no_codes_today: "noCodesToday" }[e.code] ?? "offline";
     set({ notice, duty: { ...S.duty, offer: null } });
   } finally {
     revision++;
@@ -319,7 +334,7 @@ export const join = (name, inviteCode, blankets, phone = "") => act(async () => 
   save("member", "1");
   save("pending", null);
   set({ member: true, pending: "", duty, name: name.trim(), setup: true, known: true, welcomed: true });
-});
+}, "join");
 /** Saved on the server, where dispatch uses it for how far to ask them and when they would arrive. */
 export const setTravel = travel => act(async () => {
   await ask("POST", "/profile", { travel });
@@ -379,8 +394,9 @@ export async function allowMic() {
 export const otherCode = () => set({ pending: "", joinCode: "", joinOrg: "" });
 
 /** What this browser may do, as the server sees it: approval and removal happen elsewhere. */
-async function whoAmI() {
-  const me = await ask("GET", "/me"), member = me.role === "volunteer", pending = me.role === "pending" ? me.org : "";
+const whoAmI = async () => knownAs(await ask("GET", "/me"));
+function knownAs(me) {
+  const member = me.role === "volunteer", pending = me.role === "pending" ? me.org : "";
   // Chosen on another device, or in the app, counts too.
   const travel = me.travel || S.travel;
   save("travel", travel || null);
@@ -389,9 +405,55 @@ async function whoAmI() {
   save("coord", me.coordinates || null);
   save("memberOrg", member && me.org || null);
   save("name", me.name || null);
-  if (S.member && !member) set({ notice: "removed", duty: { ...S.duty, onDuty: false, offer: null, job: null } });
-  set({ member, pending, travel, known: true, name: me.name ?? "", memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }) });
+  if (S.member && !member) set({ notice: me.moved ? "moved" : "removed", duty: { ...S.duty, onDuty: false, offer: null, job: null } });
+  set({ member, pending, travel, known: true, name: me.name ?? "", memberOrg: member ? me.org ?? "" : "", coordinator: me.coordinates, ...(!me.coordinates && { org: null }),
+    needsEmail: !!me.needsEmail, email: me.email ?? "" });
 }
+
+// --------------------------------------------------------------- email ---
+
+/** Seconds until another code may be asked for. */
+export const codeWait = () => Math.max(0, Math.ceil(60 - (Date.now() - S.codeAt) / 1000));
+export const sendCode = email => act(async () => {
+  await ask("POST", "/email", { email: email.trim() });
+  set({ codeTo: email.trim(), codeAt: Date.now() });
+});
+export const otherEmail = () => set({ codeTo: "", notice: null });
+/** Not now: back to what they were doing before. */
+export function dropEmail() {
+  refused = null;
+  set({ emailAsk: "", codeTo: "", notice: null });
+}
+/** Right: whatever was waiting for it carries on. On a new phone they may have their old place back already. */
+export const checkCode = code => act(async () => {
+  const kind = S.emailAsk, ngo = kind === "ngo" || kind === "link" || (!kind && S.tab === "ngo");
+  knownAs(await ask("POST", "/email/check", { email: S.codeTo, code, for: ngo ? "ngo" : "volunteer" }));
+  const next = refused;
+  refused = null;
+  try {
+    if (kind === "join" && joined()) {
+      save("welcomed", "1");
+      set({ setup: true, welcomed: true });
+    } else if (kind === "ngo" && S.coordinator) {
+      save("tab", "ngo");
+      save("welcomed", "1");
+      set({ tab: "ngo", registering: false, welcomed: true });
+      tellApp();
+    } else await next?.();
+  } finally {
+    set({ emailAsk: "", codeTo: "", codeAt: 0 });
+  }
+});
+/** Name, number, email, place with an NGO: gone. What they reported stays theirs to follow. */
+export const forgetMe = () => act(async () => {
+  const me = await ask("POST", "/me/delete", {}), ran = S.coordinator;
+  set({ member: false, pending: "" });
+  knownAs(me);
+  save("onboarded", null);
+  save("tab", "report");
+  set({ tab: "report", onboarded: 0, notice: "forgotten", duty: { onDuty: false, blankets: 1, offer: null, job: null } });
+  if (inApp && ran) { window.RaatApp.registered(""); leaveApp(); }
+});
 
 // --------------------------------------------------------- coordinators ---
 
@@ -410,7 +472,7 @@ export const registerNgo = (name, contact, phone, city) => act(async () => {
   save("welcomed", "1");
   set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo", registering: false, welcomed: true });
   tellApp();
-});
+}, "ngo");
 export const removeMember = id => coordinate("POST", `/org/members/${id}/remove`, {});
 export const newJoinCode = () => coordinate("POST", "/org/code", {});
 export const shelterBeds = (id, beds) => coordinate("POST", `/org/shelters/${id}/beds`, { beds });
@@ -484,7 +546,7 @@ export const setDuty = on => {
     await ask("POST", "/duty", { onDuty: true, lat: at.lat, lng: at.lng, blankets: S.duty.blankets });
     sentFrom = at;
     duty({ onDuty: true });
-  });
+  }, "duty");
 };
 
 export const accept = () => act(async () => {
@@ -612,7 +674,8 @@ export async function poll() {
         else if (!(e instanceof Refused)) throw e;
       }
     }
-    if (S.pending) {  // waiting to be approved
+    // Waiting to be approved, or the server could not be asked when the page opened.
+    if (S.pending || (!S.known && (S.member || S.coordinator))) {
       await whoAmI();
       waits.push(S.member ? 1 : 20);
     }
@@ -630,12 +693,13 @@ export async function poll() {
       const d = await ask("GET", "/duty");
       if (d.offer) d.offer.expiresAt = Date.now() + d.offer.secondsLeft * 1000;
       // While off duty the number on screen is ahead of the server.
-      if (at === revision) set({ duty: d.onDuty || d.job ? d : { ...d, blankets: S.duty.blankets } });
+      if (at === revision) set({ duty: d.onDuty || d.job ? d : { ...d, blankets: S.duty.blankets }, needsEmail: !!d.needsEmail });
       waits.push(d.pollAfter);
     }
     if (S.notice === "offline") set({ notice: null });
   } catch (e) {
     if (e instanceof Refused) {
+      if (e.code === "email_needed") set({ needsEmail: true, org: null });  // the dashboard, until theirs is confirmed
       if (e.code?.startsWith("not_a_")) await whoAmI().catch(() => {});  // removed by the NGO, or no longer coordinating
       return 15;
     }
@@ -658,7 +722,7 @@ export async function resume() {
     save("tab", "ngo");
     set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo", registering: false });
     tellApp();
-  });
+  }, "link");
   if (S.joinCode) ask("GET", "/orgs/" + S.joinCode).then(o => set({ joinOrg: o.name }), () => set({ joinCode: "" }));
   if (S.member || S.pending || S.coordinator) await whoAmI().catch(() => {});
   if (S.member) await poll();

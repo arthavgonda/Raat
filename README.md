@@ -193,6 +193,13 @@ Raat's own group, and the Raat team can take anyone out from its dashboard. Befo
 rough area; the exact spot comes after. An NGO's code is only for joining that NGO, whose coordinator approves
 its own people.
 
+Volunteers learn where people sleep, so a deployment can ask each one, and each coordinator, to confirm an email with a
+6-digit code (`EMAIL_CODES=on ./deploy.sh`). It is asked once, between their details and joining, and again only on a
+new phone, which brings their old place back. A volunteer's old phone is then signed out; an NGO's dashboard stays open
+on both. Whoever joined before it was switched on gets a pop-up; someone already out on duty is not stopped for it.
+Someone an NGO removed can't come back by joining again: they wait for a coordinator to approve them. Reporting someone
+never asks for anything.
+
 </details>
 
 <details>
@@ -341,7 +348,12 @@ flowchart LR
   drawn again on the phone, so where they were taken and the phone's details are left out, and the server cuts
   anything of that kind it still finds. Messages and photos are deleted after a day.
 - Recordings are deleted after a day, and reports after 30 days.
-- A volunteer's name and phone number, and an NGO's contact, are kept until the Raat team deletes them.
+- A volunteer's name and phone number are kept until they press **Delete my details** in their profile. An NGO's contact
+  goes when the person who registered it does the same. Someone an NGO removed leaves a mark saying so, and nothing
+  else.
+- With email codes switched on, Raat keeps no email address: only a hash, to know someone again on a new phone, and a
+  masked copy (`a•••a@gmail.com`) to show them. Amazon Cognito holds the address to send the code, and is told to
+  delete it once it is confirmed. One that never is goes after a day, the next time anyone asks for a code.
 
 </details>
 
@@ -407,6 +419,9 @@ Android app at it. For the map, put a Mapbox public token (it starts `pk.`) in `
 git ignores that file, and the token goes into the page when it is built. Restrict the token to your site's
 address in your Mapbox account. Without a token the screens show the blanket instead. The deploying user needs the permissions in `backend/iam-deployer-policy.json`.
 
+To ask volunteers and coordinators to confirm an email, deploy with `EMAIL_CODES=on ./deploy.sh`; it is remembered, and
+`EMAIL_CODES=off` takes it away again. Cognito's own emails are free but stop at 50 a day for the whole AWS account.
+
 Then add the groups that approve volunteers:
 
 ```
@@ -425,7 +440,7 @@ deployed stack and deletes what it made.
 <summary><picture><img src="docs/w-tests.webp" alt="Tests" width="300"></picture></summary>
 
 ```
-cd backend && .venv/bin/python -m pytest       # 148 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
@@ -435,8 +450,9 @@ cd backend && .venv/bin/python -m pytest       # 148 tests, including two volunt
 <summary><picture><img src="docs/w-todo.webp" alt="Not done yet" width="300"></picture></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
-- Volunteers type their own name and phone number, and nothing checks them yet. A code sent at sign-up, and a way to
-  delete your own details, come next.
+- Email codes for volunteers and coordinators, and Delete my details, are built and tested but not on the live site
+  yet. Until the codes are on, nothing checks the name and number a volunteer types. With Cognito's own emails, about
+  45 codes can go out a day; more needs Amazon SES. A phone number is still never checked.
 - On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
 

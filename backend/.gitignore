@@ -4,5 +4,6 @@ build/
 __pycache__/
 .pytest_cache/
 .alert-email
+.email-codes
 .raat-coordinator-link
 .mapbox-token

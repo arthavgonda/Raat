@@ -5,7 +5,9 @@ import json
 import urllib.parse
 import os
 import pathlib
+import secrets
 import threading
+from datetime import datetime, timezone
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INVITE = "RAAT2026"
@@ -21,6 +23,7 @@ for leaked in ("AWS_PROFILE", "AWS_SESSION_TOKEN"):
 
 import boto3  # noqa: E402
 import botocore.client  # noqa: E402
+from botocore.exceptions import ClientError  # noqa: E402
 from moto import mock_aws  # noqa: E402
 
 from raat import api, config, store, worker  # noqa: E402
@@ -54,6 +57,57 @@ class FakeTranscribe:
         pass
 
 
+class FakeCognito:
+    """The parts of a Cognito user pool that people.py uses, refusing what the real one refuses.
+    [sent] is everyone's inbox: address -> the last code."""
+
+    def __init__(self):
+        self.users, self.sent, self.daily_limit = {}, {}, False
+
+    @staticmethod
+    def _no(code, message=""):
+        raise ClientError({"Error": {"Code": code, "Message": message}}, "cognito")
+
+    def _user(self, email):
+        return self.users.get(email) or self._no("UserNotFoundException")
+
+    def list_users(self, UserPoolId, Limit):
+        return {"Users": [{"Username": e, "UserCreateDate": u["made"]} for e, u in self.users.items()][:Limit]}
+
+    def admin_create_user(self, UserPoolId, Username, MessageAction, UserAttributes):
+        assert MessageAction == "SUPPRESS", "a second email, with a password in it"
+        if Username in self.users:
+            self._no("UsernameExistsException")
+        self.users[Username] = {"status": "FORCE_CHANGE_PASSWORD", "made": datetime.now(timezone.utc),
+                                "verified": {"Name": "email_verified", "Value": "true"} in UserAttributes}
+
+    def admin_set_user_password(self, UserPoolId, Username, Password, Permanent):
+        assert len(Password) >= 8 and Permanent
+        self._user(Username)["status"] = "CONFIRMED"
+
+    def admin_delete_user(self, UserPoolId, Username):
+        self._user(Username)
+        del self.users[Username]
+
+    def forgot_password(self, ClientId, Username):
+        user = self._user(Username)
+        if self.daily_limit:
+            self._no("LimitExceededException", "Exceeded daily email limit for the operation or the account.")
+        if user["status"] != "CONFIRMED":
+            self._no("NotAuthorizedException", "User password cannot be reset in the current state.")
+        if not user["verified"]:
+            self._no("InvalidParameterException")
+        user["code"] = self.sent[Username] = f"{secrets.randbelow(10 ** 6):06d}"
+
+    def confirm_forgot_password(self, ClientId, Username, ConfirmationCode, Password):
+        user = self._user(Username)
+        if "code" not in user:
+            self._no("ExpiredCodeException")
+        if ConfirmationCode != user["code"]:
+            self._no("CodeMismatchException")
+        del user["code"]
+
+
 class LocalS3:
     """moto's S3, with audio links the tests can read."""
 
@@ -82,7 +136,8 @@ class Stack:
             # Without Bedrock the agent step is rules only, as when the budget is spent.
             "agent": agent or (lambda e: worker.triage_rules(dict(e["state"])))}, speed)
         self.transcribe = FakeTranscribe()
-        fakes = {"stepfunctions": self.sfn, "transcribe": self.transcribe}
+        self.cognito = FakeCognito()
+        fakes = {"stepfunctions": self.sfn, "transcribe": self.transcribe, "cognito-idp": self.cognito}
         self.s3 = lambda: LocalS3(self)
         boto3.client = lambda name, *a, **k: (
             fakes.get(name) or (self.s3() if name == "s3" else _real_client(name, *a, **k)))

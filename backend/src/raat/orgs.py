@@ -87,12 +87,38 @@ def create(name):
 def register(dev_id, name, contact, number, city):
     """An NGO signing itself up: the person signing up runs it from now on, and it waits to be checked."""
     about = {"contact": contact, "phone": number, "city": city}
-    org_id = _new(name, unchecked=True, **about)
+    org_id = _new(name, unchecked=True, signedBy=dev_id, **about)
     store.table().put_item(Item={"pk": "CONF#UNCHECKED", "sk": f"ORG#{org_id}", "name": name.strip()[:60],
                                  "at": store.now(), **about})
-    store.update("ORG", org_id, "ADD coordinators :d", {":d": {dev_id}})
-    store.update("DEV", dev_id, "SET coordOf = :o", {":o": org_id})
-    return get(org_id)
+    return coordinates(dev_id, org_id)
+
+
+def coordinates(dev_id, org_id):
+    """This phone runs the NGO from now on, beside any that already do. None if the NGO is gone."""
+    org = store.update("ORG", org_id, "ADD coordinators :d", {":d": {dev_id}})
+    if org:
+        store.update("DEV", dev_id, "SET coordOf = :o", {":o": org_id})
+    return org
+
+
+def step_down(me):
+    """Its coordinator is deleting their details: their name and number leave the NGO too. With nobody left
+    to run it, it goes as well, unless it has volunteers or shelters; then it stays for them, and whoever
+    runs Raat can send a new coordinator a link."""
+    org = me.get("coordOf") and get(me["coordOf"])
+    if not org or me["id"] not in (org.get("coordinators") or ()):
+        return
+    org_id, theirs = org["id"], org.get("signedBy", me["id"]) == me["id"]
+    org = store.update("ORG", org_id, "DELETE coordinators :d" + (" REMOVE contact, phone, signedBy" if theirs else ""),
+                       {":d": {me["id"]}})
+    waiting = {"pk": "CONF#UNCHECKED", "sk": f"ORG#{org_id}"}
+    if not org.get("coordinators"):
+        store.table().delete_item(Key=waiting)  # nobody to phone
+        if not org.get("shelters") and not members(org_id):
+            store.table().delete_item(Key={"pk": f"CODE#{org['joinCode']}", "sk": "META"})
+            store.table().delete_item(Key={"pk": f"ORG#{org_id}", "sk": "META"})
+    elif theirs and org.get("unchecked"):
+        store.table().update_item(Key=waiting, UpdateExpression="REMOVE contact, phone")
 
 
 def unchecked():
@@ -143,14 +169,17 @@ def new_join_code(org_id):
 
 
 def join(me, org, name, number):
-    """The person waits until a coordinator approves them."""
+    """The person waits until a coordinator approves them. True if an NGO has taken them out before."""
+    removed = bool(me.get("removedAt") or me.get("emailHash") and (store.get("EMAIL", me["emailHash"]) or {}).get("removedAt"))
     old = me.get("orgId")
     if old and old != org["id"]:
         store.table().delete_item(Key={"pk": f"ORG#{old}", "sk": f"MEM#{me['id']}"})
     store.table().put_item(Item={"pk": f"ORG#{org['id']}", "sk": f"MEM#{me['id']}", "name": name,
-                                 "phone": number, "status": "pending", "at": store.now()})
-    store.update("DEV", me["id"], "SET #r = :r, #n = :n, orgId = :o, phone = :p",
+                                 "phone": number, "status": "pending", "at": store.now(),
+                                 **({"removedBefore": True} if removed else {})})
+    store.update("DEV", me["id"], "SET #r = :r, #n = :n, orgId = :o, phone = :p REMOVE moved",
                  {":r": "pending", ":n": name, ":o": org["id"], ":p": number}, {"#r": "role", "#n": "name"})
+    return removed
 
 
 def members(org_id):
@@ -158,7 +187,7 @@ def members(org_id):
     while True:
         page = store.table().query(**kw)
         out += [{"id": m["sk"][4:], "name": m["name"], "phone": m.get("phone", ""), "status": m["status"],
-                 "at": m["at"]} for m in page["Items"]]
+                 "at": m["at"], **({"removedBefore": True} if m.get("removedBefore") else {})} for m in page["Items"]]
         if "LastEvaluatedKey" not in page:
             break
         kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
@@ -166,32 +195,64 @@ def members(org_id):
 
 
 def approve(org_id, dev_id):
-    return store.transact([
+    done = store.transact([
         {"Update": {"Key": {"pk": f"ORG#{org_id}", "sk": f"MEM#{dev_id}"},
-                    "UpdateExpression": "SET #s = :a", "ConditionExpression": "attribute_exists(pk)",
+                    "UpdateExpression": "SET #s = :a REMOVE removedBefore", "ConditionExpression": "attribute_exists(pk)",
                     "ExpressionAttributeNames": {"#s": "status"}, "ExpressionAttributeValues": {":a": "approved"}}},
         {"Update": {"Key": {"pk": f"DEV#{dev_id}", "sk": "META"},
-                    "UpdateExpression": "SET #r = :v, blankets = if_not_exists(blankets, :one), onDuty = if_not_exists(onDuty, :f)",
+                    "UpdateExpression": "SET #r = :v, blankets = if_not_exists(blankets, :one), onDuty = if_not_exists(onDuty, :f) REMOVE removedAt",
                     "ConditionExpression": "orgId = :o",
                     "ExpressionAttributeNames": {"#r": "role"},
                     "ExpressionAttributeValues": {":v": "volunteer", ":o": org_id, ":one": 1, ":f": False}}},
     ])
+    mark = done and (store.get("DEV", dev_id) or {}).get("emailHash")
+    if mark:
+        store.update("EMAIL", mark, "REMOVE removedAt")  # taken back
+    return done
+
+
+def leave(dev):
+    """Out at once: off duty, any job they hold goes to someone else, and their name and number are not kept."""
+    if dev.get("activeIncident"):
+        inc = store.get("INC", dev["activeIncident"]) or {}
+        if store.release_claim(dev["activeIncident"], dev["id"], "RELEASED"):
+            store.release_bed(inc)
+            worker.signal((store.get("INC", inc["id"]) or {}).get("taskToken"), "released")
+    if dev.get("orgId"):
+        store.table().delete_item(Key={"pk": f"ORG#{dev['orgId']}", "sk": f"MEM#{dev['id']}"})
+    return bool(store.update("DEV", dev["id"], "SET #r = :r, onDuty = :f REMOVE orgId, gsi1pk, gsi1sk, #n, phone",
+                             {":r": "reporter", ":f": False}, {"#r": "role", "#n": "name"}))
 
 
 def remove(org_id, dev_id):
-    """Out at once: off duty, and any job they hold goes to someone else."""
+    """Taken out by the NGO. Remembered, so that joining the Raat group instead is not a way straight back."""
     dev = store.get("DEV", dev_id) or {}
     if dev.get("orgId") != org_id:
         return False
-    if dev.get("activeIncident"):
-        inc = store.get("INC", dev["activeIncident"]) or {}
-        if store.release_claim(dev["activeIncident"], dev_id, "RELEASED"):
-            store.release_bed(inc)
-            worker.signal((store.get("INC", inc["id"]) or {}).get("taskToken"), "released")
-    store.table().delete_item(Key={"pk": f"ORG#{org_id}", "sk": f"MEM#{dev_id}"})
-    store.update("DEV", dev_id, "SET #r = :r, onDuty = :f REMOVE orgId, gsi1pk, gsi1sk",
-                 {":r": "reporter", ":f": False, ":o": org_id}, {"#r": "role"}, cond="orgId = :o")
+    leave({**dev, "id": dev_id})
+    store.update("DEV", dev_id, "SET removedAt = :n", {":n": store.now()})
+    if dev.get("emailHash"):
+        store.update("EMAIL", dev["emailHash"], "SET removedAt = :n REMOVE vol", {":n": store.now()})
     return True
+
+
+def move(old_id, me):
+    """The same person on a new phone, known by their email. Their place with an NGO comes along, approval and
+    all, unless this phone has one already; the old phone is signed out."""
+    old = store.get("DEV", old_id) or {}
+    if old.get("role") in ("volunteer", "pending") and not me.get("orgId") and me.get("role") != "volunteer":
+        if old.get("orgId"):
+            key = {"pk": f"ORG#{old['orgId']}", "sk": f"MEM#{old_id}"}
+            mem = store.table().get_item(Key=key, ConsistentRead=True).get("Item")
+            if mem:
+                store.table().put_item(Item={**mem, "sk": f"MEM#{me['id']}"})
+        keep = {k: old[k] for k in ("role", "name", "phone", "orgId", "blankets", "travel") if k in old}
+        store.update("DEV", me["id"], "SET onDuty = :off, " + ", ".join(f"#{k} = :{k}" for k in keep),
+                     {":off": False, **{f":{k}": v for k, v in keep.items()}}, {f"#{k}": k for k in keep})
+    if old:
+        leave({**old, "id": old_id})
+        # A phone that also runs an NGO stays confirmed for that.
+        store.update("DEV", old_id, "SET moved = :t" + ("" if old.get("coordOf") else " REMOVE emailHash, emailShown"), {":t": True})
 
 
 # -------------------------------------------------------------- shelters ---

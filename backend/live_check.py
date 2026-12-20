@@ -29,8 +29,10 @@ def rows(table, pk):
 
 
 def main(recording):
-    outputs = {o["OutputKey"]: o["OutputValue"] for o in boto3.client("cloudformation", region_name=REGION)
-               .describe_stacks(StackName=STACK)["Stacks"][0]["Outputs"]}
+    stack = boto3.client("cloudformation", region_name=REGION).describe_stacks(StackName=STACK)["Stacks"][0]
+    outputs = {o["OutputKey"]: o["OutputValue"] for o in stack["Outputs"]}
+    codes = any(p["ParameterKey"] == "EmailCodes" and p["ParameterValue"] == "on" for p in stack.get("Parameters", []))
+    table = boto3.resource("dynamodb", region_name=REGION).Table(outputs["TableName"])
     url, made, began = outputs["ApiUrl"], [], time.time()
 
     def say(*words):
@@ -64,6 +66,9 @@ def main(recording):
         reporter, near, far = device(), device(), device()
         invite = (ROOT / ".invite").read_text().strip()
         for token, name, d in ((near, "Asha", .004), (far, "Imran", .02)):
+            if codes:  # as if each had confirmed an email: this check has no inbox to read a code from
+                table.update_item(Key={"pk": f"DEV#{token.split('.')[0]}", "sk": "META"}, UpdateExpression="SET emailHash = :h",
+                                  ExpressionAttributeValues={":h": "live-check"})
             call("POST", "/volunteers", token, name=name, inviteCode=invite, blankets=2)
             call("POST", "/duty", token, onDuty=True, lat=LAT + d, lng=LNG, blankets=2)
         say("two volunteers on duty")
@@ -115,10 +120,9 @@ def main(recording):
         assert done["blanketsGiven"] == 3 and "wave" not in done and all("n" not in s for s in done["timeline"])
         assert done["callbackPhone"] == "", "the number must go when the job is resolved"
         say("the reporter's number is gone once it is resolved")
-        row = boto3.resource("dynamodb", region_name=REGION).Table(outputs["TableName"]).get_item(Key={"pk": f"INC#{rep}", "sk": "META"})["Item"]
+        row = table.get_item(Key={"pk": f"INC#{rep}", "sk": "META"})["Item"]
         say("  judged by:", row["triagedBy"])
     finally:
-        table = boto3.resource("dynamodb", region_name=REGION).Table(outputs["TableName"])
         cells = {i.get("areaCell") for pk in made for i in rows(table, pk)} - {None}
         for pk in made + [f"AREA#{c}" for c in cells]:
             for i in rows(table, pk):
