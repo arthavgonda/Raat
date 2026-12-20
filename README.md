@@ -193,8 +193,8 @@ Raat's own group, and the Raat team can take anyone out from its dashboard. Befo
 rough area; the exact spot comes after. An NGO's code is only for joining that NGO, whose coordinator approves
 its own people.
 
-Volunteers learn where people sleep, so a deployment can ask each one, and each coordinator, to confirm an email with a
-6-digit code (`EMAIL_CODES=on ./deploy.sh`). It is asked once, between their details and joining, and again only on a
+Volunteers learn where people sleep, so each one, and each coordinator, confirms an email with a 6-digit code. (A
+deployment of your own asks for it with `EMAIL_CODES=on ./deploy.sh`.) It is asked once, between their details and joining, and again only on a
 new phone, which brings their old place back. A volunteer's old phone is then signed out; an NGO's dashboard stays open
 on both. Whoever joined before it was switched on gets a pop-up; someone already out on duty is not stopped for it.
 Someone an NGO removed can't come back by joining again: they wait for a coordinator to approve them. Reporting someone
@@ -352,7 +352,7 @@ flowchart LR
 - A volunteer's name and phone number are kept until they press **Delete my details** in their profile. An NGO's contact
   goes when the person who registered it does the same. Someone an NGO removed leaves a mark saying so, and nothing
   else.
-- With email codes switched on, Raat keeps no email address: only a hash, to know someone again on a new phone, and a
+- Raat keeps no email address: only a hash, to know someone again on a new phone, and a
   masked copy (`a•••a@gmail.com`) to show them. Amazon Cognito holds the address to send the code, and is told to
   delete it once it is confirmed. One that never is goes after a day, the next time anyone asks for a code.
 
@@ -451,9 +451,8 @@ cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunt
 <summary><picture><img src="docs/w-todo.webp" alt="Not done yet" width="300"></picture></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
-- Email codes for volunteers and coordinators are built and tested but switched off on the live site. Until they are on,
-  nothing checks the name and number a volunteer types. With Cognito's own emails, about 45 codes can go out a day; more
-  needs Amazon SES. A phone number is still never checked.
+- With Cognito's own emails, about 45 email codes can go out a day, so about 45 people can join; more needs Amazon SES.
+  A volunteer's phone number is never checked.
 - On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
 
