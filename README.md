@@ -1,64 +1,147 @@
-# Raat
+<p align="center">
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/raat-still.webp">
+<img src="docs/raat.webp" alt="Raat, knitted into a green sweater by a rolling ball of pink yarn" width="100%">
+</picture>
+</p>
 
-Raat (रात, "night") helps people who sleep outside during a cold wave. If you walk past someone shivering on
-a footpath at 11 pm, you open Raat and say what you see, in Hindi or English. Raat works out how urgent it is
-and asks volunteers nearby who are carrying blankets. One of them goes, and you can watch them on the way.
+<h1 align="center">Raat · रात</h1>
 
-| | |
-|---|---|
-| **Try it live** | [u1mjskk7fc.execute-api.us-east-1.amazonaws.com](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/) (web app, on AWS) |
-| **Android app** | [`app/`](app/) (Kotlin, Jetpack Compose) |
-| **Backend** | [`backend/`](backend/) (Python on AWS Lambda, one SAM template) |
+<p align="center"><b>The nearest blanket for someone out in the cold.</b><br>
+Say what you see, in Hindi or English. Three volunteers nearby are asked at once. The first to tap goes.</p>
 
-**Contents:** [Try it](#try-it) · [How a night goes](#how-a-night-goes) · [Who uses it](#who-uses-it) ·
-[How an NGO brings in volunteers](#how-an-ngo-brings-in-volunteers) · [Built on AWS](#built-on-aws) ·
-[More](#more)
+<p align="center">
+<a href="https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/"><picture><img src="docs/b-report.webp" alt="Report someone" height="50"></picture></a>
+<a href="https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/?ngo=new"><picture><img src="docs/b-ngo.webp" alt="Register an NGO" height="50"></picture></a>
+<a href="#walk"><picture><img src="docs/b-walk.webp" alt="Walk through a night" height="50"></picture></a>
+<a href="#aws"><picture><img src="docs/b-aws.webp" alt="How it runs on AWS" height="50"></picture></a>
+</p>
 
-## The problem
+<h2 align="center"><a name="problem"></a><picture><img src="docs/h-problem.webp" alt="The problem" width="100%"></picture></h2>
 
-In a North Indian cold wave, someone sleeping outside without a blanket can get hypothermia in one night.
-People walking past often want to help, but at that hour they don't know who to call. NGOs have blankets,
-volunteers and shelter beds, but they don't hear about the person until morning, if at all.
+In a North Indian cold wave, someone sleeping outside without a blanket can get hypothermia in one night. People
+walking past often want to help, but at that hour they don't know who to call. NGOs have blankets, volunteers and
+shelter beds, but they don't hear about the person until morning, if at all.
 
-Raat connects the two in the minute after someone notices.
+Raat (रात, "night") connects the two in the minute after someone notices.
 
-## Try it
+<p align="center">
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/ring-still.webp">
+<img src="docs/ring.webp" alt="Three phones ring at once. The middle one taps I'll go, and the other two go quiet." width="100%">
+</picture>
+<br><sub>Three phones ring at once. One taps "I'll go", and the other two go quiet.</sub>
+</p>
 
-| You are | Open | What happens |
-|---|---|---|
-| Someone passing by | [u1mjskk7fc.execute-api.us-east-1.amazonaws.com](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/) | Tap and speak, or type what you see. Raat judges how urgent it is and starts finding a volunteer. You watch on a map. |
-| An NGO | [Register an NGO](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/?ngo=new) | Your dashboard opens at once, with a join link for your volunteers. |
-| A volunteer | Your NGO's join link, or the profile button and then "Volunteer with Raat" | Give a name and phone number, go on duty, and get asked when someone near you needs a blanket. |
+<h2 align="center"><a name="walk"></a><picture><img src="docs/h-walk.webp" alt="Walk through a night" width="100%"></picture></h2>
 
-The Android app does all three, and opens an NGO's join link by itself when it is installed.
+**This part works like the app: tap the buttons.** It is 11 pm. Someone is asleep on the footpath, shivering. You
+open Raat. There is no account and nothing to sign up for.
 
-## How a night goes
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor P as Passer-by
-    participant R as Raat on AWS
-    actor V as Volunteers nearby
-    actor N as NGO dashboard
-    P->>R: Speaks or types what they see, with the location
-    R->>R: Transcribe, then Nova Micro judges urgency
-    alt Not waking up or not breathing
-        R-->>P: Call 112 first
-    end
-    R->>V: Asks the 3 nearest at once, for 30 to 60 seconds
-    V->>R: The first to tap "I'll go" gets it
-    R-->>V: The others' requests disappear, silently
-    R-->>P: "Imran is coming, 7 min"
-    V->>R: Arrived, and how many blankets were given
-    R-->>P: Helped
-    R-->>N: On the map all night, with "Ask again" if nobody went
-```
-
-## Who uses it
+<p><picture><img src="docs/1-ask.webp" alt="Someone out in the cold? Tap and speak, or type instead." width="300"></picture></p>
 
 <details>
-<summary><b>Someone passing by</b></summary>
+<summary><picture><img src="docs/b-speak.webp" alt="Tap and speak" height="52"></picture></summary>
+
+Hindi or English, however it comes out. While you talk, your voice knits the blanket at the top of the screen, so every report has its own pattern.
+
+<p><picture><img src="docs/2-listening.webp" alt="Listening, with a ball of yarn knitting a blanket from the voice" width="300"></picture></p>
+
+<details>
+<summary><picture><img src="docs/b-send.webp" alt="Stop and send" height="52"></picture></summary>
+
+Amazon Transcribe turns the voice into text. Amazon Nova Micro reads it, judges how urgent it is, and checks whether someone already reported the same person. Here it heard: an elderly man asleep by the road, shivering, no blanket. **Urgent.**
+
+<p><picture><img src="docs/3-finding.webp" alt="Finding a volunteer. Marked urgent." width="300"></picture></p>
+
+<details>
+<summary><picture><img src="docs/b-offers.webp" alt="See what the volunteers get" height="52"></picture></summary>
+
+You are now **Imran**, a volunteer with one blanket, a few streets away. Your phone rings. So do two others. The edge of **I'll go** runs out with the time, and you see only roughly where the person is.
+
+<p><picture><img src="docs/4-request.webp" alt="Can you go? Urgent, 1 person, asleep, elderly, shivering. 38 seconds left." width="300"></picture></p>
+
+<details>
+<summary><picture><img src="docs/b-go.webp" alt="I will go" height="52"></picture></summary>
+
+You have the job, and now you see the exact spot: the streets to it, the reporter's own recording, a shelter with a bed held for them, and an anonymous chat with whoever reported.
+
+<p><picture><img src="docs/5-on-the-way.webp" alt="On your way, with the route on the map and a shelter nearby" width="300"></picture></p>
+
+The person who reported sees this:
+
+<p><picture><img src="docs/coming.webp" alt="7 min. Imran is coming." width="220"></picture></p>
+
+<details>
+<summary><picture><img src="docs/b-arrived.webp" alt="I have arrived" height="52"></picture></summary>
+
+Imran finds the person and settles the blanket. People often find more than one person there, so the app asks how many blankets were given.
+
+<p><picture><img src="docs/6-how-did-it-go.webp" alt="How did it go? Gave them a blanket, took them to the shelter, and more" width="300"></picture></p>
+
+<details>
+<summary><picture><img src="docs/b-gave.webp" alt="Gave them a blanket" height="52"></picture></summary>
+
+The person who reported sees how it ended. The NGO sees it on its map. The report is closed, and the phone number, if one was left, is deleted.
+
+<p><picture><img src="docs/7-thanks.webp" alt="Thank you for stopping. They have a blanket now." width="300"></picture></p>
+
+<p>That is one night. <b>If you see someone out in the cold tonight:</b></p>
+<p><a href="https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/"><picture><img src="docs/b-report.webp" alt="Report someone" height="60"></picture></a></p>
+
+</details>
+
+</details>
+
+</details>
+
+<details>
+<summary><picture><img src="docs/b-late.webp" alt="I tapped too late" height="52"></picture></summary>
+
+Someone else tapped first, and you are told it was taken. The volunteers who did not tap are told nothing: the request just disappears from their phones, silently. Go back up and tap **I'll go** a little faster.
+
+</details>
+
+<details>
+<summary><picture><img src="docs/b-none.webp" alt="Nobody answers" height="52"></picture></summary>
+
+When the time runs out, the next three nearest are asked. If nobody goes, the report stays on the NGO dashboard, and a coordinator can press **Ask again** later in the night.
+
+</details>
+
+</details>
+
+</details>
+
+</details>
+
+<details>
+<summary><picture><img src="docs/b-not-waking.webp" alt="They are not waking up" height="52"></picture></summary>
+
+Not waking up, not breathing, blue lips: this is not a job for a blanket. The whole app turns red and says one thing first. You can still send a volunteer as well.
+
+<p><picture><img src="docs/call-112.webp" alt="Call 112 now. This sounds like a medical emergency." width="300"></picture></p>
+
+Go back up and tap **Tap and speak** to see the other way a night can go.
+
+</details>
+
+
+<h2 align="center"><a name="who"></a><picture><img src="docs/h-who.webp" alt="Who uses it" width="100%"></picture></h2>
+
+<p align="center">
+<img src="docs/2-listening.webp" alt="Reporting by voice" width="23%">
+<img src="docs/4-request.webp" alt="A volunteer's request" width="23%">
+<img src="docs/5-on-the-way.webp" alt="A volunteer on the way" width="23%">
+<img src="docs/7-thanks.webp" alt="The reporter is thanked" width="23%">
+</p>
+<p align="center"><img src="docs/dashboard.webp" alt="The NGO dashboard: tonight's reports on a map, a report opened beside it, and the steps it went through" width="98%">
+<br><sub>The NGO dashboard, in the dark look. The phones above are in the light look. All screens show demo data. Click one to see it large.</sub></p>
+
+Unfold a pocket to read more.
+
+<details>
+<summary><picture><img src="docs/w-passer.webp" alt="Someone passing by" width="300"></picture></summary>
 
 No account and no sign-up. They speak or type what they see, and their location goes
 with it. If it sounds like a medical emergency (not waking up, not breathing, blue lips), Raat tells them to call
@@ -71,8 +154,9 @@ with no number shown on either side. It looks like any messaging app: who it is 
 and a box at the bottom. Up to four photos wait above the box, each with a cross to take it out, until Send.
 
 </details>
+
 <details>
-<summary><b>A volunteer</b></summary>
+<summary><picture><img src="docs/w-volunteer.webp" alt="A volunteer" width="300"></picture></summary>
 
 They go on duty with the number of blankets they carry. When someone near them needs help,
 the phone rings with a request that lasts 30 to 60 seconds, shorter when it is more urgent. Up to three volunteers
@@ -89,8 +173,9 @@ needed. It goes out like any request, first to say yes goes, and shows on NGO da
 volunteer who asked sees who is bringing them and when.
 
 </details>
+
 <details>
-<summary><b>An NGO coordinator</b></summary>
+<summary><picture><img src="docs/w-ngo.webp" alt="An NGO coordinator" width="300"></picture></summary>
 
 A web dashboard for their area: tonight's reports, volunteers on duty and shelters on a real map (tap a report
 to open it), free beds, and a button to ask volunteers again when nobody went. To add a shelter they search its
@@ -98,8 +183,9 @@ address or a landmark near it (Amazon Location suggests places), or tap the map,
 the address under the pin is shown so they can check it. "Use where I am now" works too, when they are there.
 
 </details>
+
 <details>
-<summary><b>Anyone can volunteer</b></summary>
+<summary><picture><img src="docs/w-anyone.webp" alt="Anyone can volunteer" width="300"></picture></summary>
 
 The first thing asked is "Are you part of an NGO?". With an NGO, they enter its code.
 Without one, no code is needed: they give a name and a phone number and can go on duty at once, in
@@ -108,8 +194,9 @@ rough area; the exact spot comes after. An NGO's code is only for joining that N
 its own people.
 
 </details>
+
 <details>
-<summary><b>An NGO registers itself</b></summary>
+<summary><picture><img src="docs/w-register.webp" alt="An NGO registers itself" width="300"></picture></summary>
 
 An NGO registers itself on the website or in the app ("Run an NGO? Register it", in the profile) and gets its
 dashboard and join code at once. In the app the sign-up and the dashboard open on a page inside it, in the app's
@@ -119,15 +206,42 @@ reports, which say where people sleep. The Raat team sees new NGOs on its dashbo
 
 </details>
 
-## How an NGO brings in volunteers
 
-The dashboard has a join link and a code, and one **Share the join link** button, which works as YouTube's
-Share does. In the Android app it opens Android's share sheet; in a phone's browser, the phone's own, with every
-app on the phone; on a computer, a box with WhatsApp, Telegram, Messages, Email, Facebook and X, and the link with
-a Copy button. The message says which NGO is asking, what volunteering means, and the code, so someone with the
-app can also type it in. The "Getting started" checklist's share step opens the same thing.
+<h2 align="center"><a name="report"></a><picture><img src="docs/h-report.webp" alt="Inside one report" width="100%"></picture></h2>
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "ui-sans-serif, system-ui, sans-serif", "primaryColor": "#1C5747", "primaryTextColor": "#F6EEDF", "primaryBorderColor": "#F6EEDF", "lineColor": "#E0689A", "secondaryColor": "#124B3C", "tertiaryColor": "#124B3C", "edgeLabelBackground": "#124B3C", "textColor": "#F6EEDF", "actorBkg": "#FF86B4", "actorBorder": "#C2557F", "actorTextColor": "#33071C", "actorLineColor": "#E0689A", "signalColor": "#FF86B4", "signalTextColor": "#F6EEDF", "labelBoxBkgColor": "#F9C846", "labelBoxBorderColor": "#F9C846", "labelTextColor": "#33071C", "loopTextColor": "#F9C846", "sequenceNumberColor": "#33071C"}}}%%
+sequenceDiagram
+    autonumber
+    actor P as Passer-by
+    participant R as Raat on AWS
+    actor V as Volunteers nearby
+    actor N as NGO dashboard
+    rect rgb(18, 75, 60)
+    P->>R: Speaks or types what they see, with the location
+    R->>R: Transcribe, then Nova Micro judges urgency
+    alt Not waking up or not breathing
+        R-->>P: Call 112 first
+    end
+    R->>V: Asks the 3 nearest at once, for 30 to 60 seconds
+    V->>R: The first to tap "I'll go" gets it
+    R-->>V: The others' requests disappear, silently
+    R-->>P: "Imran is coming, 7 min"
+    V->>R: Arrived, and how many blankets were given
+    R-->>P: Helped
+    R-->>N: On the map all night, with "Ask again" if nobody went
+    end
+```
+
+<h2 align="center"><a name="join"></a><picture><img src="docs/h-join.webp" alt="How NGOs join in" width="100%"></picture></h2>
+
+An NGO [registers here](https://u1mjskk7fc.execute-api.us-east-1.amazonaws.com/?ngo=new) and its dashboard opens at once, with a join link, a code, and one
+**Share the join link** button. It works as YouTube's Share does: Android's share sheet in the app, the phone's own in
+a phone's browser, and on a computer a box with WhatsApp, Telegram, Messages, Email, Facebook and X, and the link with
+a Copy button. The message says which NGO is asking, what volunteering means, and the code.
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "ui-sans-serif, system-ui, sans-serif", "primaryColor": "#1C5747", "primaryTextColor": "#F6EEDF", "primaryBorderColor": "#F6EEDF", "lineColor": "#E0689A", "secondaryColor": "#124B3C", "tertiaryColor": "#124B3C", "edgeLabelBackground": "#124B3C", "textColor": "#F6EEDF", "actorBkg": "#FF86B4", "actorBorder": "#C2557F", "actorTextColor": "#33071C", "actorLineColor": "#E0689A", "signalColor": "#FF86B4", "signalTextColor": "#F6EEDF", "labelBoxBkgColor": "#F9C846", "labelBoxBorderColor": "#F9C846", "labelTextColor": "#33071C", "loopTextColor": "#F9C846", "sequenceNumberColor": "#33071C"}}}%%
 flowchart TD
     A["NGO dashboard: Share the join link<br/>to any app, or copy it"] --> B{"Does the volunteer<br/>have the Raat app?"}
     B -- Yes --> C["The link opens the app on<br/>Volunteer with your NGO, code filled in"]
@@ -137,16 +251,21 @@ flowchart TD
     E --> F["They appear on the dashboard under Waiting for you"]
     F --> G["The coordinator calls to check it's them, and taps Approve"]
     G --> H["They go on duty, and Raat asks them when someone near them needs a blanket"]
+    classDef pink fill:#FF86B4,stroke:#C2557F,color:#33071C
+    classDef wool fill:#F6EEDF,stroke:#B9AC93,color:#33071C
+    class A,H pink
+    class B wool
 ```
 
 The Android app opens these links because the site serves `/.well-known/assetlinks.json` with the app's signing
 certificate. A coordinator's own link opens their dashboard inside the app the same way.
 
-## Built on AWS
+<h2 align="center"><a name="aws"></a><picture><img src="docs/h-aws.webp" alt="Built on AWS" width="100%"></picture></h2>
 
 Everything runs serverless in us-east-1 and is defined in one AWS SAM template, [`backend/template.yaml`](backend/template.yaml).
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "ui-sans-serif, system-ui, sans-serif", "primaryColor": "#1C5747", "primaryTextColor": "#F6EEDF", "primaryBorderColor": "#F6EEDF", "lineColor": "#E0689A", "secondaryColor": "#124B3C", "tertiaryColor": "#124B3C", "edgeLabelBackground": "#124B3C", "textColor": "#F6EEDF", "actorBkg": "#FF86B4", "actorBorder": "#C2557F", "actorTextColor": "#33071C", "actorLineColor": "#E0689A", "signalColor": "#FF86B4", "signalTextColor": "#F6EEDF", "labelBoxBkgColor": "#F9C846", "labelBoxBorderColor": "#F9C846", "labelTextColor": "#33071C", "loopTextColor": "#F9C846", "sequenceNumberColor": "#33071C"}}}%%
 flowchart LR
     APP["Android app"] --> GW["API Gateway<br/>HTTP API"]
     WEB["Web app and NGO dashboard"] --> GW
@@ -163,33 +282,44 @@ flowchart LR
     WK --> LOC
     AG --> DB
     WK --> DB
+    classDef pink fill:#FF86B4,stroke:#C2557F,color:#33071C
+    classDef wool fill:#F6EEDF,stroke:#B9AC93,color:#33071C
+    class APP,WEB pink
+    class DB,S3 wool
 ```
 
 <details>
-<summary><b>What each AWS service does</b></summary>
+<summary><picture><img src="docs/w-aws.webp" alt="What each AWS service does" width="300"></picture></summary>
 
-| AWS service | What it does in Raat |
-|---|---|
-| **AWS Lambda** | Four functions, Python 3.13 on arm64. `ApiFunction` handles every call from the app and the web app. `WorkerFunction` runs the steps of the dispatch workflow: transcribing, picking volunteers, sending and expiring requests. `AgentFunction` is the dispatcher agent. `SiteFunction` serves the web app. |
-| **Amazon API Gateway** | One HTTP API for the Android app, the web app and the NGO dashboard. |
-| **AWS Step Functions** | One workflow run per report: transcribe, judge, ask volunteers, wait, ask more, wait for arrival. The waits use task tokens, so the workflow pauses until a volunteer taps yes or arrives. |
-| **Amazon Bedrock** | Amazon Nova Micro judges urgency, spots a second report of the same person, and orders volunteers by arrival time. It is called through **Strands Agents**, AWS's open-source agent library, with three tools: open reports nearby, volunteers on duty, shelters with beds. |
-| **Amazon Transcribe** | Turns the voice report into text, detecting Hindi or English. |
-| **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Records expire after 30 days. |
-| **Amazon S3** | Holds voice recordings so the volunteer can listen, and photos sent in the chat. A lifecycle rule deletes both after one day. |
-| **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), a place name for reports from the web (reverse geocoding), and the address search and pin address when an NGO adds a shelter (place suggestions, reverse geocoding). |
-| **Amazon CloudWatch Logs** | Logs for every function. |
+| | AWS service | What it does in Raat |
+|---|---|---|
+| <picture><img src="docs/aws/lambda.svg" alt="" width="36"></picture> | **AWS Lambda** | Four functions, Python 3.13 on arm64. `ApiFunction` handles every call from the app and the web app. `WorkerFunction` runs the steps of the dispatch workflow: transcribing, picking volunteers, sending and expiring requests. `AgentFunction` is the dispatcher agent. `SiteFunction` serves the web app. |
+| <picture><img src="docs/aws/gw.svg" alt="" width="36"></picture> | **Amazon API Gateway** | One HTTP API for the Android app, the web app and the NGO dashboard. |
+| <picture><img src="docs/aws/sfn.svg" alt="" width="36"></picture> | **AWS Step Functions** | One workflow run per report: transcribe, judge, ask volunteers, wait, ask more, wait for arrival. The waits use task tokens, so the workflow pauses until a volunteer taps yes or arrives. |
+| <picture><img src="docs/aws/bedrock.svg" alt="" width="36"></picture> | **Amazon Bedrock** | Amazon Nova Micro judges urgency, spots a second report of the same person, and orders volunteers by arrival time. It is called through **Strands Agents**, AWS's open-source agent library, with three tools: open reports nearby, volunteers on duty, shelters with beds. |
+| <picture><img src="docs/aws/transcribe.svg" alt="" width="36"></picture> | **Amazon Transcribe** | Turns the voice report into text, detecting Hindi or English. |
+| <picture><img src="docs/aws/ddb.svg" alt="" width="36"></picture> | **Amazon DynamoDB** | One table for everything. Conditional writes and transactions make sure that when two volunteers tap at once, only one gets the job. Records expire after 30 days. |
+| <picture><img src="docs/aws/s3.svg" alt="" width="36"></picture> | **Amazon S3** | Holds voice recordings so the volunteer can listen, and photos sent in the chat. A lifecycle rule deletes both after one day. |
+| <picture><img src="docs/aws/loc.svg" alt="" width="36"></picture> | **Amazon Location Service** | Travel times from each volunteer to the person (route matrix), the streets from the volunteer to the person once they say yes (route, drawn on their map), a place name for reports from the web (reverse geocoding), and the address search and pin address when an NGO adds a shelter (place suggestions, reverse geocoding). |
+| | **Amazon CloudWatch Logs** | Logs for every function. |
 
 </details>
 
-The AI never has the last word. Code checks every plan the agent returns: it cannot change the location, name a
-volunteer or shelter the tools did not return, or downgrade an emergency that the rules found. If Bedrock is
-unavailable, rules in Hindi, Hinglish and English do the judging and help is still sent.
 
-## More
+> **The AI never has the last word.** Code checks every plan the agent returns: it cannot change the location, name a
+> volunteer or shelter the tools did not return, or downgrade an emergency that the rules found. If Bedrock is
+> unavailable, rules in Hindi, Hinglish and English do the judging and help is still sent.
+
+<h2 align="center"><a name="more"></a><picture><img src="docs/h-more.webp" alt="More to unfold" width="100%"></picture></h2>
+
+| Part | Where |
+|---|---|
+| **Android app** | [`app/`](app/) (Kotlin, Jetpack Compose) |
+| **Web app and NGO dashboard** | [`web/`](web/) (plain JavaScript) |
+| **Backend** | [`backend/`](backend/) (Python on AWS Lambda) |
 
 <details>
-<summary><b>Hard parts</b>: duplicate reports, two volunteers tapping at once, nobody answering</summary>
+<summary><picture><img src="docs/w-hard.webp" alt="Hard parts: duplicate reports, two volunteers tapping at once, nobody answering" width="300"></picture></summary>
 
 | Problem | How Raat handles it |
 |---|---|
@@ -202,7 +332,7 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 </details>
 
 <details>
-<summary><b>Privacy</b></summary>
+<summary><picture><img src="docs/w-privacy.webp" alt="Privacy" width="300"></picture></summary>
 
 - The dashboard never shows who made a report.
 - A reporter's number goes only to the volunteer who took the job, and is deleted when the job is closed.
@@ -215,7 +345,7 @@ unavailable, rules in Hindi, Hinglish and English do the judging and help is sti
 </details>
 
 <details>
-<summary><b>Design</b>: the map, the knitted blanket, the sweater, two looks, the permission pop-up</summary>
+<summary><picture><img src="docs/w-design.webp" alt="Design: the map, the knitted blanket, the sweater, two looks" width="300"></picture></summary>
 
 The report, duty, request and job screens open on a map, as a ride app does: a pin where help comes, a circle
 for how far a volunteer may be asked, a rough area before they say yes, and the route after. It is Mapbox, tilted
@@ -263,7 +393,7 @@ The app and the web app are in Hindi and English, with a switch on every screen.
 </details>
 
 <details>
-<summary><b>Deploy to AWS</b></summary>
+<summary><picture><img src="docs/w-deploy.webp" alt="Deploy to AWS" width="300"></picture></summary>
 
 ```
 cd backend
@@ -291,17 +421,17 @@ deployed stack and deletes what it made.
 </details>
 
 <details>
-<summary><b>Tests</b></summary>
+<summary><picture><img src="docs/w-tests.webp" alt="Tests" width="300"></picture></summary>
 
 ```
-cd backend && .venv/bin/python -m pytest       # 146 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 148 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
 </details>
 
 <details>
-<summary><b>Not done yet</b></summary>
+<summary><picture><img src="docs/w-todo.webp" alt="Not done yet" width="300"></picture></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
 - On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
@@ -309,9 +439,13 @@ cd backend && .venv/bin/python -m pytest       # 146 tests, including two volunt
 
 </details>
 
-## Tools and credits
+
+### Tools and credits
 
 - Written with Claude Code (Anthropic) as the AI coding assistant.
 - Strands Agents (Apache 2.0), lottie-web (MIT, `web/vendor/lottie-web-LICENSE.md`), Lottie for Android (Apache 2.0).
 - Maps by Mapbox (Mapbox GL JS, loaded from Mapbox), map data from OpenStreetMap contributors.
 - Font: Anek, SIL Open Font License (`app/src/main/assets/licenses`).
+- AWS service icons by Amazon Web Services. The knitted pictures on this page are drawn in code with three.js, from the app's own screens.
+
+<p align="center"><picture><img src="docs/foot.webp" alt="" width="100%"></picture></p>
