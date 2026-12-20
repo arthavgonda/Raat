@@ -12,8 +12,8 @@ def add_etas(lat, lng, people):
     """Fill etaMin for each volunteer and sort by it. Billed per volunteer."""
     for p in people:
         p["etaMin"] = geo.eta_minutes(p["distanceM"], p.get("travel"))
-    # One candidate needs no ranking, so it never costs a route call.
-    if config.USE_LOCATION and len(people) > 1 and spend.allowed():
+    # One candidate close by needs no ranking, so it costs no route call.
+    if config.USE_LOCATION and (len(people) > 1 or people and people[0]["distanceM"] > 2000) and spend.allowed():
         try:
             rows = boto3.client("geo-routes").calculate_route_matrix(
                 Origins=[{"Position": [float(p["lng"]), float(p["lat"])]} for p in people],
@@ -30,6 +30,11 @@ def add_etas(lat, lng, people):
         except Exception:
             log.exception("route matrix failed, using straight-line estimates")
     return sorted(people, key=lambda p: p["etaMin"])
+
+
+def close_enough(people):
+    """Those who can be there soon, by road. Near on the map can be far by the nearest bridge."""
+    return [p for p in people if p["etaMin"] <= config.MAX_ETA_MIN]
 
 
 # Amazon Location has no bicycle mode: a cyclist goes where a walker can.

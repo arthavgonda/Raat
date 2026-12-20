@@ -7,12 +7,15 @@ STATE_MACHINE_ARN = os.environ.get("STATE_MACHINE_ARN", "")
 MODEL_ID = os.environ.get("MODEL_ID", "global.anthropic.claude-haiku-5-5")
 INVITE_SHA256 = os.environ.get("INVITE_SHA256", "")
 NGO_SIGNUPS_PER_DAY = 30  # NGOs that may sign themselves up in a day, across the service
-# Email codes for volunteers and NGOs (people.py): the Cognito pool that sends them. Empty: off.
+# Email codes for volunteers and NGOs (people.py): the Cognito pools that send them, in English and in Hindi. Empty: off.
 EMAIL_POOL = os.environ.get("EMAIL_POOL", "")
-EMAIL_CLIENT = os.environ.get("EMAIL_CLIENT", "")
+EMAIL_POOL_HI = os.environ.get("EMAIL_POOL_HI", "")
 CODES_PER_DAY = 45  # across the service; without SES, Cognito sends 50 a day for the whole account
 CODES_EACH_PER_DAY = 5  # for one phone, and to one address
 CODE_TRIES_PER_DAY = 15
+CODE_VALID_S = 3600
+CODE_AGAIN_S = 60  # before "Send it again" sends another
+CODE_STANDS_S = 3000  # asked for in any other way within this long, the code already sent still stands
 EMERGENCY_NUMBER = os.environ.get("EMERGENCY_NUMBER", "112")
 USE_LOCATION = os.environ.get("USE_LOCATION", "1") == "1"
 
@@ -31,9 +34,12 @@ POLL_ACTIVE_S = int(os.environ.get("POLL_ACTIVE_S", "4"))
 # --- dispatch policy -----------------------------------------------------
 OFFER_SECONDS = {"critical": 30, "high": 45, "normal": 60}
 WAVE_SIZE = 3  # asked at once; the first to tap goes, like a ride app
-SEARCH_RADIUS_KM = [4, 8, 12, 15]  # widens each time nobody is found
+SEARCH_RADIUS_KM = [3, 5, 8, 8]  # widens each time nobody is found; the last is one more try
 # How a volunteer gets around: speed in town at night (km/h), and the furthest they are asked to go (km).
-TRAVEL = {"foot": (4.5, 2), "cycle": (12, 5), "bike": (20, 15), "car": (22, 15)}
+# About half an hour for each.
+TRAVEL = {"foot": (4.5, 2), "cycle": (12, 5), "bike": (20, 8), "car": (22, 8)}
+MAX_ETA_MIN = 40  # by road: someone just across a river can be an hour away
+NGO_AREA_KM = 15  # how far from its shelters and volunteers an NGO's dashboard shows reports
 DEFAULT_TRAVEL = "bike"  # for volunteers who joined before Raat asked
 
 

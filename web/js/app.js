@@ -1360,7 +1360,7 @@ function emailPart(big) {
   // A knitted envelope: it floats shut, and opens once the code is on its way.
   const SHUT = { loop: "ask" }, OPEN = { intro: "open", loop: "code" };
   const scene = lottie("mail", short() ? 110 : 180, S.codeTo ? OPEN : SHUT);
-  const again = link("", () => { code.value = ""; core.sendCode(S.codeTo); });
+  const again = link("", () => { code.value = ""; core.sendCode(S.codeTo, true); });
   const title = words => big ? rising(words) : h("h2", { className: "mid" }, words);
   const ask = h("div", { className: "stack" }, title(t.emailTitle), field(t.yourEmail, address, help));
   const type = h("div", { className: "stack" }, title(t.codeTitle), sentTo, field(t.codeLabel, code, codeHelp),
@@ -1556,7 +1556,7 @@ function mapState(here) {
     const label = asking ? t.mapAsking : n >= 1 ? t.mapComing(n) : there ? t.mapThere : t.mapHere;
     return { spot: { ...point(r), label, asking }, warm: there ? point(r) : null };
   }
-  if (here === "duty") return S.duty.onDuty && me ? { me, reach: { ...point(S.place), km: S.duty.reachKm ?? 15 } } : null;
+  if (here === "duty") return S.duty.onDuty && me ? { me, reach: { ...point(S.place), km: S.duty.reachKm ?? 8 } } : null;
   if (here === "offer") {
     const a = S.duty.offer.area;
     return a ? { me, area: { ...a, label: t.mapArea }, showLine: !!me } : null;

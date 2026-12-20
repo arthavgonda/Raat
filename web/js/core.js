@@ -44,7 +44,7 @@ export const S = {
   // setup: joined just now, the rest of the introduction follows. known: the server has said who this is.
   // needsEmail: the server asks for an email confirmed with a code before they go on. email: the one confirmed, masked.
   // emailAsk: what was refused for want of one ("join", "ngo", "link" or "duty"), done once it is. codeTo: where the code went.
-  needsEmail: false, email: "", emailAsk: "", codeTo: "", codeAt: 0,
+  needsEmail: false, email: "", emailAsk: "", emailName: "", codeTo: "", codeAt: 0,
   travel: saved("travel") ?? "", onboarded: +(saved("onboarded") ?? 0), setup: false, known: false,
   // Past the first screen. Anyone who used Raat here before, or came from a join or coordinator link, already is.
   welcomed: saved("welcomed") === "1" || !!saved("token") || !!linkJoin || !!linkCoord || linkNgo,
@@ -142,8 +142,8 @@ let revision = 0; // bumped by every action, so a poll that started earlier cann
 // What was refused until their email is confirmed, to carry on with afterwards.
 let refused = null;
 
-/** kind: for what the server may refuse until an email is confirmed. See [S.emailAsk]. */
-async function act(work, kind) {
+/** kind: for what the server may refuse until an email is confirmed. See [S.emailAsk]. name: whom the code's mail greets. */
+async function act(work, kind, name = "") {
   if (S.busy) return;
   revision++;
   set({ busy: true, notice: null });
@@ -152,7 +152,7 @@ async function act(work, kind) {
   } catch (e) {
     if (e.code === "email_needed" && kind) {
       refused = work;
-      return set({ needsEmail: true, emailAsk: kind });
+      return set({ needsEmail: true, emailAsk: kind, emailName: name.trim() });
     }
     const notice = { taken: "taken", expired: "expired", not_yours: "expired", bad_invite: "badInvite", bad_phone: "badPhone",
       already_volunteer: "alreadyVolunteer", bad_link: "badLink", not_a_coordinator: "notCoordinator", not_found: "gone",
@@ -334,7 +334,7 @@ export const join = (name, inviteCode, blankets, phone = "") => act(async () => 
   save("member", "1");
   save("pending", null);
   set({ member: true, pending: "", duty, name: name.trim(), setup: true, known: true, welcomed: true });
-}, "join");
+}, "join", name);
 /** Saved on the server, where dispatch uses it for how far to ask them and when they would arrive. */
 export const setTravel = travel => act(async () => {
   await ask("POST", "/profile", { travel });
@@ -414,9 +414,10 @@ function knownAs(me) {
 
 /** Seconds until another code may be asked for. */
 export const codeWait = () => Math.max(0, Math.ceil(60 - (Date.now() - S.codeAt) / 1000));
-export const sendCode = email => act(async () => {
-  await ask("POST", "/email", { email: email.trim() });
-  set({ codeTo: email.trim(), codeAt: Date.now() });
+/** One already sent to this address still stands, so going back to it sends nothing; only [again] asks for another. */
+export const sendCode = (email, again = false) => act(async () => {
+  const { wait = 60 } = await ask("POST", "/email", { email: email.trim(), name: S.emailName || S.name, lang: S.lang, again });
+  set({ codeTo: email.trim(), codeAt: Date.now() - (60 - wait) * 1000 });
 });
 export const otherEmail = () => set({ codeTo: "", notice: null });
 /** Not now: back to what they were doing before. */
@@ -471,7 +472,7 @@ export const registerNgo = (name, contact, phone, city) => act(async () => {
   save("welcomed", "1");
   set({ coordinator: org.name, org, orgAt: Date.now(), tab: "ngo", registering: false, welcomed: true });
   tellApp();
-}, "ngo");
+}, "ngo", contact);
 export const removeMember = id => coordinate("POST", `/org/members/${id}/remove`, {});
 export const newJoinCode = () => coordinate("POST", "/org/code", {});
 export const shelterBeds = (id, beds) => coordinate("POST", `/org/shelters/${id}/beds`, { beds });

@@ -42,7 +42,7 @@ def test_the_streets_from_amazon_location_are_saved_on_the_job(fast, monkeypatch
 
 def test_how_far_a_volunteer_may_be_asked(w):
     vol = w.volunteer("Ravi")
-    assert w.duty(vol)["reachKm"] == 15  # a two-wheeler, when they never said
+    assert w.duty(vol)["reachKm"] == 8  # a two-wheeler, when they never said
     w.call("POST", "/profile", {"travel": "foot"}, vol)
     assert w.duty(vol)["reachKm"] == 2
 

@@ -165,14 +165,14 @@ def who_am_i(me, _body, _id):
 
 
 def send_code(me, body, _id):
-    """A 6-digit code to the address they typed."""
+    """A 6-digit code to the address they typed, greeting them by name in their language."""
     email = people.address(body.get("email"))
     if not people.on():
         raise Http(404, "not_found")
     if not email:
         raise Http(400, "bad_email")
-    people.send_code(me["id"], email)
-    return {"ok": True}
+    name = me.get("name") or body.get("name") or (me.get("coordOf") and orgs.get(me["coordOf"]) or {}).get("contact")
+    return {"ok": True, "wait": people.send_code(me["id"], email, name, body.get("lang"), body.get("again") is True)}
 
 
 def check_code(me, body, _id):

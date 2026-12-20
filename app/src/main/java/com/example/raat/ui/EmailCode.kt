@@ -102,7 +102,7 @@ fun EmailPart(s: State, form: EmailForm, go: VolunteerActions, big: Boolean) {
                 if (full && !s.busy) go.checkCode(new)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                LinkButton(if (left > 0) t.againIn(left) else t.again, { form.code = ""; go.sendCode(s.codeTo) }, enabled = left == 0 && !s.busy)
+                LinkButton(if (left > 0) t.againIn(left) else t.again, { form.code = ""; go.sendCode(s.codeTo, again = true) }, enabled = left == 0 && !s.busy)
                 LinkButton(t.other, { form.code = ""; go.otherEmail() })
             }
         }

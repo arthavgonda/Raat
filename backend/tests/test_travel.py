@@ -2,6 +2,8 @@
 to decide how far away they are asked and when they will arrive."""
 from conftest import HERE, INVITE
 
+from raat import routes, store
+
 from test_orgs import join, ngo
 
 
@@ -50,3 +52,27 @@ def test_arrival_time_follows_how_they_travel(make):
     assert w.call("POST", "/profile", {"travel": "foot"}, walker)[0] == 200
     w.report()  # both are asked at once, each told when they would get there
     assert w.offered(walker)["etaMin"] > 3 * w.offered(rider)["etaMin"]
+
+
+def test_nobody_far_away_is_asked(fast):
+    w = fast
+    far = w.volunteer("Far", north_m=9000)  # on a two-wheeler
+    _, rid = w.report()
+    w.wait(lambda: store.get("INC", rid) and store.get("INC", rid)["status"] == "UNFILLED", "given up")
+    assert not w.duty(far)["offer"] and "offered" not in store.get("INC", rid)
+    assert w.duty(far)["reachKm"] == 8
+
+
+def test_near_on_the_map_but_far_by_road_is_not_asked(fast, monkeypatch):
+    """Across the river: 3 km as the crow flies, an hour by the nearest bridge."""
+    w = fast
+    across, bank = w.volunteer("Across", north_m=2500), w.volunteer("Bank", north_m=2900)
+    real = routes.add_etas
+
+    def by_road(lat, lng, people):
+        for v in real(lat, lng, people):
+            v["etaMin"] = 55 if v["name"] == "Across" else 12
+        return sorted(people, key=lambda v: v["etaMin"])
+    monkeypatch.setattr(routes, "add_etas", by_road)
+    w.report()
+    assert w.offered(bank)["etaMin"] == 12 and not w.duty(across)["offer"]

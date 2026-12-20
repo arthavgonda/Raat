@@ -90,7 +90,7 @@ interface VolunteerActions : ChatActions {
     fun ngoRegistered(name: String) {}
     fun join(name: String, code: String, blankets: Int, phone: String) {}
     /** The email confirmed with a code: see EmailCode.kt. */
-    fun sendCode(address: String) {}
+    fun sendCode(address: String, again: Boolean = false) {}
     fun checkCode(code: String) {}
     fun otherEmail() {}
     fun dropEmail() {}

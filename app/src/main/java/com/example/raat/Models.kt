@@ -133,7 +133,7 @@ data class Duty(
     val job: Job? = null,
     val pollAfter: Int = 10,
     /** How far away they may be asked, drawn as a circle on the duty map. */
-    val reachKm: Int = 15,
+    val reachKm: Int = 8,
 )
 
 data class Place(val lat: Double, val lng: Double, val accuracy: Int, val label: String = "")
@@ -236,5 +236,5 @@ fun parseDuty(o: JSONObject, now: Long) = Duty(
     },
     job = o.obj("job")?.let(::parseJob),
     pollAfter = o.optInt("pollAfter", 10),
-    reachKm = o.optInt("reachKm", 15),
+    reachKm = o.optInt("reachKm", 8),
 )

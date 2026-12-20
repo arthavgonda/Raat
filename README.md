@@ -333,6 +333,7 @@ flowchart LR
 |---|---|
 | Two people report the same person | The agent compares descriptions of open reports nearby. A per-area counter in DynamoDB makes the write fail if another report landed meanwhile, and the agent looks again. When unsure, it sends a second volunteer, since two volunteers is better than none. |
 | Two volunteers tap yes at the same moment | One DynamoDB transaction that only succeeds while nobody holds the job. The one who tapped too late is told someone is already going; those who did not tap are not disturbed. |
+| Who counts as nearby | Volunteers are found by map cell, then by distance: 3 km first, then 5, then 8. A walker is never asked beyond 2 km, a cyclist 5, a rider 8. Road time has the last word: over 40 minutes away, as across a river, and they are not asked. |
 | Nobody answers | When the request runs out, the next three nearest are asked. If nobody goes, the report shows on the NGO dashboard so a coordinator can ask again later in the night. |
 | Shelter bed counts go stale | Older counts rank lower. A bed is held when a volunteer accepts, and "It's full" corrects the count for everyone and finds another shelter. |
 | Speech at night is messy | "Mm, they are on my location, um, total one, they are awake but shivering" reaches the volunteer as **1 person · Awake · Shivering**. What wasn't said shows as "How many? Not said", so the volunteer checks. |
@@ -354,8 +355,9 @@ flowchart LR
   does the same. Someone an NGO removed leaves a mark saying so, and nothing
   else.
 - Raat keeps no email address: only a hash, to know someone again on a new phone, and a
-  masked copy (`a•••a@gmail.com`) to show them. Amazon Cognito holds the address to send the code, and is told to
-  delete it once it is confirmed. One that never is goes after a day, the next time anyone asks for a code.
+  masked copy (`a•••a@gmail.com`) to show them. Amazon Cognito holds the address and a first name to send the code,
+  and is told to delete them once it is confirmed. One that never is goes after a day, the next time anyone asks for
+  a code.
 
 </details>
 

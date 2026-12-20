@@ -18,13 +18,14 @@ ASHA = "asha.k@gmail.com"
 def codes(monkeypatch):
     def switch(on=True):
         monkeypatch.setattr(config, "EMAIL_POOL", "pool" if on else "")
+        monkeypatch.setattr(config, "EMAIL_POOL_HI", "pool-hi" if on else "")
     switch()
     return switch
 
 
 def confirm(w, token, email=ASHA, **kw):
     s, b = w.call("POST", "/email", {"email": email}, token)
-    assert (s, b) == (200, {"ok": True}), b
+    assert s == 200, b
     s, b = w.call("POST", "/email/check", {"email": email, "code": w.cognito.sent[email.strip().lower()], **kw}, token)
     assert s == 200, b
     return b
@@ -100,7 +101,82 @@ def test_one_inbox_has_one_fingerprint():
     assert people.fingerprint("asha.k@yahoo.com") != people.fingerprint("ashak@yahoo.com")
 
 
+# ---------------------------------------------------------- the mail ---
+
+def test_the_mail_greets_them_by_name_in_their_language(w, codes):
+    for body in ({"name": "Asha Kumari"}, {"name": "आशा कुमारी", "lang": "hi"}, {"name": "Dr. Ravi"}, {}, {"lang": "hi"}):
+        w.call("POST", "/email", {"email": ASHA, **body}, w.phone())
+    assert [m[:2] for m in w.cognito.mails] == [("pool", "Asha"), ("pool-hi", "आशा"), ("pool", "Ravi"), ("pool", "there"), ("pool-hi", "दोस्त")]
+
+
+@pytest.mark.parametrize("name", ["www.evil.com", "http://evil.com", "<b>x</b>", "9876543210", "x" * 21, "-", "{####}", None, 7, ["a"]])
+def test_a_name_cannot_carry_anything_but_a_name(name):
+    assert people.first_name(name) == "there"
+
+
+def test_two_people_of_one_name_each_get_their_code(w, codes):
+    a, b = w.phone(), w.phone()
+    w.call("POST", "/email", {"email": "a@example.org", "name": "Asha"}, a)
+    w.call("POST", "/email", {"email": "b@example.org", "name": "Asha"}, b)
+    for t, email in ((a, "a@example.org"), (b, "b@example.org")):
+        assert w.call("POST", "/email/check", {"email": email, "code": w.cognito.sent[email]}, t)[0] == 200
+    assert w.cognito.users == {}
+
+
+def test_the_code_works_only_on_the_phone_that_asked(w, codes):
+    w.call("POST", "/email", {"email": ASHA}, w.phone())
+    assert w.call("POST", "/email/check", {"email": ASHA, "code": w.cognito.sent[ASHA]}, w.phone()) == (400, {"error": "old_code"})
+
+
 # -------------------------------------------------------------- limits ---
+
+def later(monkeypatch, seconds):
+    real = store.now
+    monkeypatch.setattr(store, "now", lambda: real() + seconds)
+
+
+def test_going_back_to_the_same_address_sends_nothing_new(w, codes):
+    t = w.phone()
+    ask = lambda email, **kw: w.call("POST", "/email", {"email": email, **kw}, t)
+    assert ask(ASHA) == (200, {"ok": True, "wait": 60})
+    first = w.cognito.sent[ASHA]
+    assert ask("other@example.org")[1]["wait"] == 60  # "Use another email"
+    s, b = ask("Asha.K+raat@gmail.com")  # and back: the same inbox, however it is spelled
+    assert s == 200 and 0 < b["wait"] <= 60
+    assert len(w.cognito.mails) == 2 and w.cognito.sent[ASHA] == first
+    assert w.call("POST", "/email/check", {"email": ASHA, "code": first}, t)[0] == 200
+
+
+def test_send_it_again_waits_a_minute_then_replaces_the_code(w, codes, monkeypatch):
+    t = w.phone()
+    ask = lambda **kw: w.call("POST", "/email", {"email": ASHA, **kw}, t)[1]["wait"]
+    ask()
+    first = w.cognito.sent[ASHA]
+    assert 0 < ask(again=True) <= 60 and len(w.cognito.mails) == 1  # too soon
+    later(monkeypatch, 61)
+    assert ask() == 0 and len(w.cognito.mails) == 1  # the first still stands, and another may be asked for
+    assert ask(again=True) == 60 and len(w.cognito.mails) == 2
+    if w.cognito.sent[ASHA] != first:
+        assert w.call("POST", "/email/check", {"email": ASHA, "code": first}, t)[1]["error"] == "bad_code"
+    assert w.call("POST", "/email/check", {"email": ASHA, "code": w.cognito.sent[ASHA]}, t)[0] == 200
+
+
+def test_a_code_lasts_an_hour(w, codes, monkeypatch):
+    t = w.phone()
+    w.call("POST", "/email", {"email": ASHA}, t)
+    later(monkeypatch, config.CODE_VALID_S + 1)
+    assert w.call("POST", "/email/check", {"email": ASHA, "code": w.cognito.sent[ASHA]}, t)[1]["error"] == "old_code"
+    assert w.call("POST", "/email", {"email": ASHA}, t)[1]["wait"] == 60 and len(w.cognito.mails) == 2
+
+
+def test_a_mail_that_could_not_go_leaves_the_last_code_standing(w, codes, monkeypatch):
+    t = w.phone()
+    w.call("POST", "/email", {"email": ASHA}, t)
+    later(monkeypatch, 61)
+    w.cognito.daily_limit = True
+    assert w.call("POST", "/email", {"email": ASHA, "again": True}, t) == (429, {"error": "no_codes_today"})
+    assert w.call("POST", "/email/check", {"email": ASHA, "code": w.cognito.sent[ASHA]}, t)[0] == 200
+
 
 def test_codes_are_limited_for_a_phone_an_address_and_the_service(w, codes, monkeypatch):
     t = w.phone()
@@ -123,11 +199,13 @@ def test_guessing_is_limited(w, codes):
 
 
 def test_addresses_never_confirmed_are_forgotten_within_a_day(w, codes):
-    w.call("POST", "/email", {"email": "typo@example.org"}, w.phone())
-    w.call("POST", "/email", {"email": "today@example.org"}, w.phone())
-    w.cognito.users["typo@example.org"]["made"] -= timedelta(days=2)
+    w.call("POST", "/email", {"email": "typo@example.org", "name": "Asha"}, w.phone())
+    w.call("POST", "/email", {"email": "typo2@example.org", "name": "Asha", "lang": "hi"}, w.phone())
+    w.call("POST", "/email", {"email": "today@example.org", "name": "Ravi"}, w.phone())
+    for name in (("pool", "Asha"), ("pool-hi", "Asha")):
+        w.cognito.users[name]["made"] -= timedelta(days=2)
     confirm(w, w.phone())
-    assert list(w.cognito.users) == ["today@example.org"]
+    assert list(w.cognito.users) == [("pool", "Ravi")]
 
 
 # ----------------------------------------------- those who joined before ---

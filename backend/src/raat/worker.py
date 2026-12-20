@@ -152,12 +152,19 @@ def pick(state):
     # The agent's order first, if those people are still free.
     planned = [{**v, "etaMin": p["etaMin"]}
                for p in inc.get("planVolunteers", []) for v in near if v["id"] == p["id"]]
-    ranked = planned or routes.add_etas(inc["lat"], inc["lng"], near[:3])
-    asked = {v["id"] for v in ranked}
     wave = []
-    for v in ranked + [v for v in near if v["id"] not in asked]:
-        if len(wave) < config.WAVE_SIZE and store.reserve_volunteer(v["id"], inc["id"]):
-            wave.append({"id": v["id"], "etaMin": int(v.get("etaMin") or geo.eta_minutes(v["distanceM"], v.get("travel")))})
+
+    def ask(people):
+        for v in routes.close_enough(people):
+            if len(wave) < config.WAVE_SIZE and store.reserve_volunteer(v["id"], inc["id"]):
+                wave.append({"id": v["id"], "etaMin": int(v["etaMin"])})
+
+    ask(planned)
+    # Then the nearest, three at a time, since road times are paid for.
+    rest = [v for v in near if v["id"] not in {p["id"] for p in planned}]
+    for i in range(0, min(len(rest), 9), 3):
+        if len(wave) < config.WAVE_SIZE:
+            ask(routes.add_etas(inc["lat"], inc["lng"], rest[i:i + 3]))
     if wave:
         return {**base, "next": "OFFER", "wave": wave, "offerSeconds": config.OFFER_SECONDS[inc["urgency"]]}
     if rnd >= len(config.SEARCH_RADIUS_KM):

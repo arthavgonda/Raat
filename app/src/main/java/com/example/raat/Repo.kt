@@ -78,7 +78,7 @@ data class State(
     /** The server asks for an email confirmed with a code before they go on; and the one confirmed, masked. */
     val needsEmail: Boolean = false, val email: String = "",
     /** What is waiting for it; where the code was sent, empty until it was; and when. */
-    val emailAsk: EmailAsk? = null, val codeTo: String = "", val codeAt: Long = 0,
+    val emailAsk: EmailAsk? = null, val emailName: String = "", val codeTo: String = "", val codeAt: Long = 0,
     /** Opened from a coordinator's link: passed on to the NGO page, which signs them in. */
     val coordLink: String = "",
 )
@@ -171,7 +171,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
     private var refused: (suspend () -> Unit)? = null
 
     /** [ask]: for what the server may refuse until then. */
-    private fun act(ask: EmailAsk? = null, block: suspend () -> Unit) = scope.launch {
+    private fun act(ask: EmailAsk? = null, name: String = "", block: suspend () -> Unit) = scope.launch {
         if (state.value.busy) return@launch
         revision++
         state.update { it.copy(busy = true, notice = null) }
@@ -182,7 +182,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
         } catch (e: ApiError) {
             if (e.code == "email_needed" && ask != null) {
                 refused = block
-                state.update { it.copy(needsEmail = true, emailAsk = ask) }
+                state.update { it.copy(needsEmail = true, emailAsk = ask, emailName = name) }
                 return@launch
             }
             val notice = when (e.code) {
@@ -423,7 +423,7 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
 
     // ------------------------------------------------------- volunteering ---
 
-    fun join(name: String, code: String, blankets: Int, phone: String = "") = act(EmailAsk.JOIN) {
+    fun join(name: String, code: String, blankets: Int, phone: String = "") = act(EmailAsk.JOIN, name.trim()) {
         val travel = state.value.travel
         val r = api.post("/volunteers", "name" to name.trim(), "inviteCode" to code.trim(), "blankets" to blankets,
             "phone" to phone.trim(), *(if (travel.isEmpty()) arrayOf() else arrayOf("travel" to travel)))
@@ -485,9 +485,11 @@ class Repo(private val context: Context, baseUrl: String = BuildConfig.API_URL, 
 
     // ----------------------------------------------------------- email ---
 
-    fun sendCode(address: String) = act {
-        api.post("/email", "email" to address.trim())
-        state.update { it.copy(codeTo = address.trim(), codeAt = System.currentTimeMillis()) }
+    /** One already sent to this address still stands, so going back to it sends nothing; only [again] asks for another. */
+    fun sendCode(address: String, again: Boolean = false) = act {
+        val s = state.value
+        val r = api.post("/email", "email" to address.trim(), "name" to s.emailName.ifEmpty { s.duty.name }, "lang" to s.lang.name.lowercase(), "again" to again)
+        state.update { it.copy(codeTo = address.trim(), codeAt = System.currentTimeMillis() - (60 - r.optInt("wait", 60)) * 1000L) }
     }
 
     fun otherEmail() = state.update { it.copy(codeTo = "", notice = null) }

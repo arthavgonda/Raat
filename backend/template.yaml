@@ -30,6 +30,17 @@ Parameters:
     AllowedValues: ["on", "off"]
     Description: Whether volunteers and NGOs confirm an email address with a code. Off creates nothing for it.
 
+Mappings:
+  # The knitted band along the top of the code's mail, a cell to a stitch, so that nothing is fetched to show it.
+  Mail:
+    Band:
+      Html: >-
+        <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="table-layout:fixed">
+        <tr height="8"><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E></tr>
+        <tr height="8"><td bgcolor=#FF86B4><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F6EEDF><td bgcolor=#F6EEDF><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#FF86B4><td bgcolor=#FF86B4><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F6EEDF><td bgcolor=#F6EEDF><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#FF86B4><td bgcolor=#FF86B4><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F6EEDF><td bgcolor=#F6EEDF><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#FF86B4><td bgcolor=#FF86B4><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F6EEDF><td bgcolor=#F6EEDF><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#FF86B4></tr>
+        <tr height="8"><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#F9C846><td bgcolor=#F9C846><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E><td bgcolor=#0B3A2E></tr>
+        </table>
+
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
   CodesOn: !Equals [!Ref EmailCodes, "on"]
@@ -106,8 +117,8 @@ Resources:
         Variables:
           INVITE_SHA256: !Ref InviteSha256
           STATE_MACHINE_ARN: !Ref Dispatch
-          EMAIL_POOL: !If [CodesOn, !Ref Emails, ""]
-          EMAIL_CLIENT: !If [CodesOn, !Ref EmailsClient, ""]
+          EMAIL_POOL: !If [CodesOn, !Ref MailEnglish, ""]
+          EMAIL_POOL_HI: !If [CodesOn, !Ref MailHindi, ""]
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
         - S3CrudPolicy: { BucketName: !Ref Audio }
@@ -120,39 +131,76 @@ Resources:
             - !If
               - CodesOn
               - Effect: Allow
-                Action: ["cognito-idp:AdminCreateUser", "cognito-idp:AdminSetUserPassword", "cognito-idp:AdminDeleteUser", "cognito-idp:ListUsers"]
-                Resource: !GetAtt Emails.Arn
+                Action: ["cognito-idp:AdminCreateUser", "cognito-idp:AdminDeleteUser", "cognito-idp:ListUsers"]
+                Resource: [!GetAtt MailEnglish.Arn, !GetAtt MailHindi.Arn]
               - !Ref AWS::NoValue
       Events:
         All:
           Type: HttpApi
           Properties: { ApiId: !Ref Api }
 
-  # Writes and sends the 6-digit codes, with Amazon's own address as the sender: free, and 50 a day. Nobody
-  # signs in here, and nobody can sign up but through Raat; an address is deleted once it is confirmed.
-  Emails:
+  # Send the 6-digit codes, from Amazon's own address: free, and 50 a day. Its free mail cannot be written by a
+  # function, but its invitation fills in a "username", here the person's first name, and a "temporary password",
+  # here the code Raat made. One pool for each language. Nobody signs in to them, and nobody can sign up; a
+  # "user" is deleted once the code is confirmed. See people.py.
+  MailEnglish:
     Type: AWS::Cognito::UserPool
     Condition: CodesOn
     Properties:
-      UserPoolName: !Sub "${AWS::StackName}-emails"
+      UserPoolName: !Sub "${AWS::StackName}-mail-en"
       UserPoolTier: LITE
-      UsernameAttributes: [email]
+      UsernameConfiguration: { CaseSensitive: true }
       AutoVerifiedAttributes: [email]
-      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
-      AccountRecoverySetting: { RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }] }
-      VerificationMessageTemplate:
-        DefaultEmailOption: CONFIRM_WITH_CODE
-        EmailSubject: "Raat code · रात का कोड"
-        EmailMessage: >-
-          <p>Your code for Raat<br>रात के लिए आपका कोड</p>
-          <p style="font-size:32px;letter-spacing:6px"><b>{####}</b></p>
-          <p>Type it in Raat within an hour. Nobody from Raat will ever ask you for it. If you did not ask for
-          this, you can ignore it.</p>
-          <p>इसे एक घंटे के अंदर रात में लिखें। रात से कोई आपसे यह कोड कभी नहीं माँगेगा। अगर आपने यह नहीं माँगा, तो इसे छोड़ दें।</p>
-  EmailsClient:
-    Type: AWS::Cognito::UserPoolClient
+      Policies:
+        PasswordPolicy: { MinimumLength: 6, RequireUppercase: false, RequireLowercase: false, RequireNumbers: false, RequireSymbols: false, TemporaryPasswordValidityDays: 1 }
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: "Your Raat code"
+          EmailMessage: !Sub
+            - >-
+              <table width="100%" cellpadding="16" cellspacing="0" role="presentation"><tr><td align="center">
+              <table width="440" cellpadding="0" cellspacing="0" role="presentation" bgcolor="#0B3A2E" style="width:100%;max-width:440px;border-radius:24px;overflow:hidden;font-family:'Trebuchet MS',Verdana,sans-serif">
+              <tr><td height="8" bgcolor="#FF86B4" style="font-size:0;line-height:8px">&nbsp;</td></tr>
+              <tr><td style="padding:8px 0">${MailBand}</td></tr>
+              <tr><td height="8" bgcolor="#FF86B4" style="font-size:0;line-height:8px">&nbsp;</td></tr>
+              <tr><td style="padding:28px 28px 32px;color:#F6EEDF">
+              <div style="font-size:28px;line-height:36px;font-weight:bold">Hi {username},</div>
+              <div style="font-size:17px;line-height:26px;padding:4px 0 20px">here's your Raat code.</div>
+              <div style="background:#FF86B4;color:#33071C;border-radius:18px;padding:16px 0 16px 10px;text-align:center;font-size:38px;line-height:46px;letter-spacing:10px;font-weight:bold">{####}</div>
+              <div style="font-size:14px;line-height:22px;padding-top:20px;color:#B7D3C6">It works for one hour. Never share it.<br>Not you? Ignore this mail.</div>
+              </td></tr></table>
+              </td></tr></table>
+            - MailBand: !FindInMap [Mail, Band, Html]
+  MailHindi:
+    Type: AWS::Cognito::UserPool
     Condition: CodesOn
-    Properties: { UserPoolId: !Ref Emails }
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-mail-hi"
+      UserPoolTier: LITE
+      UsernameConfiguration: { CaseSensitive: true }
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy: { MinimumLength: 6, RequireUppercase: false, RequireLowercase: false, RequireNumbers: false, RequireSymbols: false, TemporaryPasswordValidityDays: 1 }
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: "आपका रात कोड"
+          EmailMessage: !Sub
+            - >-
+              <table width="100%" cellpadding="16" cellspacing="0" role="presentation"><tr><td align="center">
+              <table width="440" cellpadding="0" cellspacing="0" role="presentation" bgcolor="#0B3A2E" style="width:100%;max-width:440px;border-radius:24px;overflow:hidden;font-family:'Trebuchet MS',Verdana,sans-serif">
+              <tr><td height="8" bgcolor="#FF86B4" style="font-size:0;line-height:8px">&nbsp;</td></tr>
+              <tr><td style="padding:8px 0">${MailBand}</td></tr>
+              <tr><td height="8" bgcolor="#FF86B4" style="font-size:0;line-height:8px">&nbsp;</td></tr>
+              <tr><td style="padding:28px 28px 32px;color:#F6EEDF">
+              <div style="font-size:28px;line-height:36px;font-weight:bold">नमस्ते {username},</div>
+              <div style="font-size:17px;line-height:26px;padding:4px 0 20px">रात के लिए आपका कोड।</div>
+              <div style="background:#FF86B4;color:#33071C;border-radius:18px;padding:16px 0 16px 10px;text-align:center;font-size:38px;line-height:46px;letter-spacing:10px;font-weight:bold">{####}</div>
+              <div style="font-size:14px;line-height:22px;padding-top:20px;color:#B7D3C6">यह एक घंटे तक चलेगा। किसी को न बताएँ।<br>आपने नहीं माँगा? इसे छोड़ दें।</div>
+              </td></tr></table>
+              </td></tr></table>
+            - MailBand: !FindInMap [Mail, Band, Html]
 
   SiteFunction:
     Type: AWS::Serverless::Function

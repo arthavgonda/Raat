@@ -1,18 +1,23 @@
 """Who someone is, beyond the phone they hold: an email address, confirmed once with a 6-digit code.
 
-  EMAIL#hash / META     the phone that volunteers with this address, the NGO it runs, and whether an
-                        NGO has taken them out; never the address itself
+  EMAIL#hash / META        the phone that volunteers with this address, the NGO it runs, and whether an
+                           NGO has taken them out; never the address itself
+  CODE#phone#hash / META   the code last sent from this phone to this address, hashed, for an hour
 
 Only people who volunteer or run an NGO are asked, since they learn where people sleep. Reporting
-someone never needs it. Amazon Cognito writes and sends the code, and is told to forget the address
-as soon as it is confirmed; Raat keeps a hash, to recognise it again, and a masked copy to show its owner.
+someone never needs it. Raat makes the code and checks it. Amazon Cognito only sends it, as its invitation
+mail: the "username" is the person's first name and the "temporary password" is the code, as those are the
+two things its free mail can carry. It is told to forget the address as soon as it is confirmed; Raat keeps
+a hash, to recognise it again, and a masked copy to show its owner.
 
 Off unless the stack was deployed with EmailCodes=on (see deploy.sh).
 """
 import hashlib
+import hmac
 import logging
 import re
 import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -56,17 +61,25 @@ def masked(email):
 
 # --------------------------------------------------------------- codes ---
 
-def _password():
-    """Cognito insists on one. Nobody is ever told it, and it is thrown away."""
-    return secrets.token_urlsafe(24) + "aA1!"
+def first_name(raw, hindi=False):
+    """What the mail greets them by. It goes to whatever address was typed, so letters only: no links, no numbers."""
+    for word in unicodedata.normalize("NFC", str(raw or "")).split():
+        if 2 <= len(word) <= 20 and word[0].isalpha() and all(unicodedata.category(c)[0] in "LM" or c in "'-" for c in word):
+            return word
+    return "दोस्त" if hindi else "there"
+
+
+def _hash(salt, code):
+    return hashlib.sha256(f"{salt}:{code}".encode()).hexdigest()
 
 
 def _tidy(cognito):
     """Addresses typed in and never confirmed are not kept for longer than a day."""
     old = datetime.now(timezone.utc) - timedelta(days=1)
-    for user in cognito.list_users(UserPoolId=config.EMAIL_POOL, Limit=60)["Users"]:
-        if user["UserCreateDate"] < old:
-            cognito.admin_delete_user(UserPoolId=config.EMAIL_POOL, Username=user["Username"])
+    for pool in {config.EMAIL_POOL, config.EMAIL_POOL_HI} - {""}:
+        for user in cognito.list_users(UserPoolId=pool, Limit=60)["Users"]:
+            if user["UserCreateDate"] < old:
+                cognito.admin_delete_user(UserPoolId=pool, Username=user["Username"])
 
 
 def codes_left():
@@ -74,32 +87,55 @@ def codes_left():
     return store.used_today("CODES", resets_at=9) < config.CODES_PER_DAY
 
 
-def send_code(dev_id, email):
+def send_code(dev_id, email, name="", lang="en", again=False):
+    """Mails a code, unless the one this phone was sent for this address still stands: only [again] replaces that,
+    and not within a minute. Returns the seconds until another may be asked for."""
+    key, now, hindi = f"{dev_id}#{fingerprint(email)}", store.now(), lang == "hi"
+    last = store.get("CODE", key)
+    if last and now - int(last["sentAt"]) < (config.CODE_AGAIN_S if again else config.CODE_STANDS_S):
+        return max(0, int(last["sentAt"]) + config.CODE_AGAIN_S - now)
     if not store.bump_daily(f"CODES#{dev_id}", config.CODES_EACH_PER_DAY) or \
             not store.bump_daily(f"CODES#{fingerprint(email)}", config.CODES_EACH_PER_DAY):
         raise Refused(429, "too_many_codes")
+    code, salt = f"{secrets.randbelow(10 ** 6):06d}", secrets.token_hex(8)
+    name, pool = first_name(name, hindi), hindi and config.EMAIL_POOL_HI or config.EMAIL_POOL
+    fresh = {"pk": f"CODE#{key}", "sk": "META", "salt": salt, "hash": _hash(salt, code), "sentAt": now, "name": name,
+             "pool": pool, "ttl": store.ttl(1)}
+    # Two taps at once: one mail.
+    if not store.put_over(fresh, last, "sentAt"):
+        return config.CODE_AGAIN_S
+    try:
+        _mail(email, name, code, pool)
+    except Refused:
+        store.put_back(fresh, last)  # nothing was sent, so what stood before stands
+        raise
+    return config.CODE_AGAIN_S
+
+
+def _mail(email, name, code, pool):
     if not store.bump_daily("CODES", config.CODES_PER_DAY, resets_at=9):
         raise Refused(429, "no_codes_today")
-    cognito, pool = boto3.client("cognito-idp"), config.EMAIL_POOL
+    cognito = boto3.client("cognito-idp")
     try:
         _tidy(cognito)
     except ClientError:
-        log.exception("could not tidy the pool")
-    # Every address goes the same way, new or known: an account nobody signs in to, whose "forgotten
-    # password" code is the code.
+        log.exception("could not tidy the pools")
+    send = lambda: cognito.admin_create_user(
+        UserPoolId=pool, Username=name, TemporaryPassword=code, DesiredDeliveryMediums=["EMAIL"],
+        UserAttributes=[{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}])
     try:
         try:
-            cognito.admin_create_user(UserPoolId=pool, Username=email, MessageAction="SUPPRESS", UserAttributes=[
-                {"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}])
+            send()
         except ClientError as e:
             if e.response["Error"]["Code"] != "UsernameExistsException":
                 raise
-        cognito.admin_set_user_password(UserPoolId=pool, Username=email, Password=_password(), Permanent=True)
-        cognito.forgot_password(ClientId=config.EMAIL_CLIENT, Username=email)
+            # Someone of the same name, whose mail has gone out: Cognito has nothing more to do for them.
+            cognito.admin_delete_user(UserPoolId=pool, Username=name)
+            send()
     except ClientError as e:
         why = e.response["Error"]
         log.warning("no code sent: %s %s", why["Code"], why.get("Message", ""))
-        if why["Code"] == "LimitExceededException" and "daily" in why.get("Message", "").lower():
+        if "daily" in why.get("Message", "").lower():
             store.use_up("CODES", config.CODES_PER_DAY, resets_at=9)
             raise Refused(429, "no_codes_today")
         if why["Code"] in ("LimitExceededException", "TooManyRequestsException"):
@@ -109,24 +145,23 @@ def send_code(dev_id, email):
 
 def check_code(dev_id, email, code):
     code = re.sub(r"\s", "", str(code or ""))
-    if not re.fullmatch(r"\d{6}", code):
+    if not re.fullmatch(r"[0-9]{6}", code):
         raise Refused(400, "bad_code")
     if not store.bump_daily(f"TRIES#{dev_id}", config.CODE_TRIES_PER_DAY) or \
             not store.bump_daily(f"TRIES#{fingerprint(email)}", config.CODE_TRIES_PER_DAY):
         raise Refused(429, "too_many_tries")
-    cognito = boto3.client("cognito-idp")
+    sent = store.get("CODE", f"{dev_id}#{fingerprint(email)}")
+    if not sent or store.now() - int(sent["sentAt"]) > config.CODE_VALID_S:
+        raise Refused(400, "old_code")
+    if not hmac.compare_digest(sent["hash"], _hash(sent["salt"], code)):
+        raise Refused(400, "bad_code")
+    store.table().delete_item(Key={"pk": sent["pk"], "sk": "META"})  # it works once
     try:
-        cognito.confirm_forgot_password(ClientId=config.EMAIL_CLIENT, Username=email, ConfirmationCode=code,
-                                        Password=_password())
+        boto3.client("cognito-idp").admin_delete_user(UserPoolId=sent["pool"], Username=sent["name"])
     except ClientError as e:
-        raise {"CodeMismatchException": Refused(400, "bad_code"), "ExpiredCodeException": Refused(400, "old_code"),
-               "UserNotFoundException": Refused(400, "old_code"), "LimitExceededException": Refused(429, "too_many_tries"),
-               "TooManyFailedAttemptsException": Refused(429, "too_many_tries"),
-               }.get(e.response["Error"]["Code"], e)
-    try:
-        cognito.admin_delete_user(UserPoolId=config.EMAIL_POOL, Username=email)
-    except ClientError:
-        log.exception("could not forget a confirmed address")  # _tidy does, within a day
+        # Already gone when someone of the same name asked after them. _tidy takes whatever is left, within a day.
+        if e.response["Error"]["Code"] != "UserNotFoundException":
+            log.exception("could not forget a confirmed address")
 
 
 # ------------------------------------------------------- one person ---

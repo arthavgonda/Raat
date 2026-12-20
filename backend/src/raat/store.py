@@ -103,6 +103,26 @@ def put_new(item):
         return False
 
 
+def put_over(item, was, stamp):
+    """Put an item in place of the one that was read (None: there was none). False if it has changed since."""
+    kw = {"ConditionExpression": "attribute_not_exists(pk)"} if not was else {
+        "ConditionExpression": "#s = :s", "ExpressionAttributeNames": {"#s": stamp}, "ExpressionAttributeValues": {":s": was[stamp]}}
+    try:
+        table().put_item(Item=item, **kw)
+        return True
+    except ClientError as e:
+        _raise_unless_condition(e)
+        return False
+
+
+def put_back(item, was):
+    """Undo a put_over."""
+    if was:
+        table().put_item(Item=was)
+    else:
+        table().delete_item(Key={"pk": item["pk"], "sk": item["sk"]})
+
+
 def transact(ops):
     """True if committed, False if any condition failed."""
     for op in ops:

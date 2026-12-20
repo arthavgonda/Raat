@@ -102,6 +102,31 @@ class EmailCodeTest {
         assertTrue(now.setup && now.emailAsk == null && now.codeTo.isEmpty())
     }
 
+    /** Back to an address whose code still stands: the server sends nothing, and says how long until it may. */
+    @Test fun goingBackToTheSameAddressAsksForNothingNew() {
+        val sent = mutableListOf<JSONObject>()
+        answer = { path, body ->
+            when (path) {
+                "/volunteers" -> 403 to """{"error":"email_needed"}"""
+                "/email" -> { sent += body; 200 to """{"ok":true,"wait":${if (sent.size == 1) 60 else 20}}""" }
+                else -> 200 to "{}"
+            }
+        }
+        repo.join("Asha Kumari", "", 2, "9876543210")
+        settle("the email page") { now.emailAsk == EmailAsk.JOIN && !now.busy }
+        repo.sendCode("asha@x.org")
+        settle("the code to be sent") { now.codeTo.isNotEmpty() && !now.busy }
+        repo.otherEmail()
+        repo.sendCode("asha@x.org")
+        settle("the code page again") { now.codeTo.isNotEmpty() && !now.busy }
+        assertEquals("the wait carries on", 40.0, (System.currentTimeMillis() - now.codeAt) / 1000.0, 5.0)
+        repo.sendCode("asha@x.org", again = true)
+        settle("another") { sent.size == 3 && !now.busy }
+        assertEquals(listOf(false, false, true), sent.map { it.getBoolean("again") })
+        assertEquals(setOf("Asha Kumari"), sent.map { it.getString("name") }.toSet())
+        assertTrue(sent.all { it.getString("lang") in listOf("hi", "en") })
+    }
+
     @Test fun onANewPhoneTheirOldPlaceIsBackAndNothingIsJoinedTwice() {
         asks { me("volunteer", "org" to "Goonj Dehradun", "travel" to "cycle") }
         repo.join("Asha", "", 2, "9876543210")

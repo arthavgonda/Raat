@@ -5,6 +5,7 @@ import json
 import urllib.parse
 import os
 import pathlib
+import re
 import secrets
 import threading
 from datetime import datetime, timezone
@@ -58,54 +59,33 @@ class FakeTranscribe:
 
 
 class FakeCognito:
-    """The parts of a Cognito user pool that people.py uses, refusing what the real one refuses.
-    [sent] is everyone's inbox: address -> the last code."""
+    """The parts of Cognito that people.py uses, refusing what the real one refuses. [sent] is everyone's inbox:
+    address -> the last code; [mails] is every mail, as (pool, name it greets, address)."""
 
     def __init__(self):
-        self.users, self.sent, self.daily_limit = {}, {}, False
+        self.users, self.sent, self.mails, self.daily_limit = {}, {}, [], False
 
     @staticmethod
     def _no(code, message=""):
         raise ClientError({"Error": {"Code": code, "Message": message}}, "cognito")
 
-    def _user(self, email):
-        return self.users.get(email) or self._no("UserNotFoundException")
-
     def list_users(self, UserPoolId, Limit):
-        return {"Users": [{"Username": e, "UserCreateDate": u["made"]} for e, u in self.users.items()][:Limit]}
+        return {"Users": [{"Username": n, "UserCreateDate": u["made"]} for (p, n), u in self.users.items() if p == UserPoolId][:Limit]}
 
-    def admin_create_user(self, UserPoolId, Username, MessageAction, UserAttributes):
-        assert MessageAction == "SUPPRESS", "a second email, with a password in it"
-        if Username in self.users:
+    def admin_create_user(self, UserPoolId, Username, TemporaryPassword, DesiredDeliveryMediums, UserAttributes):
+        assert not re.search(r"\s", Username) and len(TemporaryPassword) >= 6 and DesiredDeliveryMediums == ["EMAIL"]
+        if (UserPoolId, Username) in self.users:
             self._no("UsernameExistsException")
-        self.users[Username] = {"status": "FORCE_CHANGE_PASSWORD", "made": datetime.now(timezone.utc),
-                                "verified": {"Name": "email_verified", "Value": "true"} in UserAttributes}
-
-    def admin_set_user_password(self, UserPoolId, Username, Password, Permanent):
-        assert len(Password) >= 8 and Permanent
-        self._user(Username)["status"] = "CONFIRMED"
-
-    def admin_delete_user(self, UserPoolId, Username):
-        self._user(Username)
-        del self.users[Username]
-
-    def forgot_password(self, ClientId, Username):
-        user = self._user(Username)
         if self.daily_limit:
             self._no("LimitExceededException", "Exceeded daily email limit for the operation or the account.")
-        if user["status"] != "CONFIRMED":
-            self._no("NotAuthorizedException", "User password cannot be reset in the current state.")
-        if not user["verified"]:
-            self._no("InvalidParameterException")
-        user["code"] = self.sent[Username] = f"{secrets.randbelow(10 ** 6):06d}"
+        email = {a["Name"]: a["Value"] for a in UserAttributes}["email"]
+        self.users[UserPoolId, Username] = {"email": email, "made": datetime.now(timezone.utc)}
+        self.sent[email] = TemporaryPassword
+        self.mails.append((UserPoolId, Username, email))
 
-    def confirm_forgot_password(self, ClientId, Username, ConfirmationCode, Password):
-        user = self._user(Username)
-        if "code" not in user:
-            self._no("ExpiredCodeException")
-        if ConfirmationCode != user["code"]:
-            self._no("CodeMismatchException")
-        del user["code"]
+    def admin_delete_user(self, UserPoolId, Username):
+        if not self.users.pop((UserPoolId, Username), None):
+            self._no("UserNotFoundException")
 
 
 class LocalS3:

@@ -86,7 +86,7 @@ def build_tools(rep, seen):
             near = store.volunteers_near(lat, lng, radius)[:3]
             if near:
                 break
-        seen["volunteers"] = {v["id"]: v for v in routes.add_etas(lat, lng, near)}
+        seen["volunteers"] = {v["id"]: v for v in routes.close_enough(routes.add_etas(lat, lng, near))}
         return json.dumps([{"id": i, "minutes_away": v["etaMin"], "blankets": int(v["blankets"])}
                            for i, v in seen["volunteers"].items()])
 

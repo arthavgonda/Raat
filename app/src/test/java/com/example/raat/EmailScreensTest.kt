@@ -74,7 +74,7 @@ class EmailScreensTest {
         repo.welcome()
         val go = object : Actions {
             override fun join(name: String, code: String, blankets: Int, phone: String) { repo.join(name, code, blankets, phone) }
-            override fun sendCode(address: String) { repo.sendCode(address) }
+            override fun sendCode(address: String, again: Boolean) { repo.sendCode(address, again) }
             override fun checkCode(code: String) { repo.checkCode(code) }
             override fun otherEmail() = repo.otherEmail()
             override fun dropEmail() = repo.dropEmail()

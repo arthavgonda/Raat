@@ -22,7 +22,7 @@ from boto3.dynamodb.conditions import Key
 
 from . import config, geo, store, worker
 
-AREA_KM = config.SEARCH_RADIUS_KM[-1]  # as far as a report looks for volunteers
+AREA_KM = config.NGO_AREA_KM
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # nothing that reads as another letter
 
