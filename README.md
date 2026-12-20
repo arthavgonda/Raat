@@ -445,7 +445,7 @@ deployed stack and deletes what it made.
 <summary><picture><img src="docs/w-tests.webp" alt="Tests" width="300"></picture></summary>
 
 ```
-cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunteers tapping at once
+cd backend && .venv/bin/python -m pytest       # 198 tests, including two volunteers tapping at once
 ./gradlew :app:testDebugUnitTest               # also draws every screen to app/build/screens
 ```
 
@@ -460,8 +460,7 @@ cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunt
 - On the web a volunteer has to keep the page open to be asked; the [Android app](https://github.com/arthavgonda/Raat/releases/latest) is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
 
-</details>
-
+</details> -->
 
 ### Tools and credits
 
@@ -469,6 +468,6 @@ cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunt
 - Strands Agents (Apache 2.0), lottie-web (MIT, `web/vendor/lottie-web-LICENSE.md`), Lottie for Android (Apache 2.0).
 - Maps by Mapbox (Mapbox GL JS, loaded from Mapbox), map data from OpenStreetMap contributors.
 - Font: Anek, SIL Open Font License (`app/src/main/assets/licenses`).
-- AWS service icons by Amazon Web Services. The knitted pictures on this page are drawn in code with three.js, from the app's own screens. -->
+- AWS service icons by Amazon Web Services. The knitted pictures on this page are drawn in code with three.js, from the app's own screens.
 
 <p align="center"><picture><img src="docs/foot.webp" alt="" width="100%"></picture></p>
