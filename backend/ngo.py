@@ -55,7 +55,8 @@ def main():
             print(f"{o['id']}  {o['name']}  join code {o['joinCode']}  "
                   f"{sum(m['status'] == 'approved' for m in people)} volunteers, "
                   f"{sum(m['status'] == 'pending' for m in people)} waiting, "
-                  f"{len(o.get('coordinators') or ())} coordinators")
+                  f"{len(o.get('coordinators') or ())} coordinators"
+                  + "".join(f"  {o[k]}" for k in ("contact", "phone", "city") if o.get(k)))
         return
     print(f"{org['name']} ({org['id']})")
     print(f"Coordinator link, works once: {site()}/?coord={token}")

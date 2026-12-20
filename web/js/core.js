@@ -461,7 +461,6 @@ const coordinate = (method, path, body) => act(async () => set({ org: await ask(
 export const askAgain = id => coordinate("POST", `/org/reports/${id}/again`, {});
 export const setHours = hours => { set({ hours }); watch(); };
 export const approve = id => coordinate("POST", `/org/members/${id}/approve`, {});
-export const checkNgo = id => coordinate("POST", `/org/ngos/${id}/check`, {});
 export const setRegistering = on => set({ registering: on, notice: null });
 
 /** An NGO signs itself up and is its coordinator from now on. */

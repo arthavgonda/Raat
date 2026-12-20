@@ -212,8 +212,7 @@ def become_coordinator(me, body, _id):
 
 
 def register_ngo(me, body, _id):
-    """An NGO signs itself up and runs its dashboard at once. Until whoever runs Raat has phoned and
-    checked it, its shelters are not offered and reports are not shown."""
+    """An NGO signs itself up and runs its dashboard at once; the beds it adds are offered from then on."""
     name, contact, city = _clean(body.get("name"), 60), _clean(body.get("contact"), 40), _clean(body.get("city"), 40)
     if len(name) < 3 or not contact:
         raise Http(400, "bad_name")
@@ -232,13 +231,6 @@ def register_ngo(me, body, _id):
     return org_view({**me, "coordOf": org["id"]}, None, None)
 
 
-def check_ngo(me, _body, org_id):
-    """Only whoever runs Raat, that is, the coordinators of the Raat group."""
-    if coordinator(me)["id"] != (orgs.independent() or {}).get("id") or not orgs.check(org_id):
-        raise Http(404, "not_found")
-    return org_view(me, None, None)
-
-
 def coordinator(me):
     org = me.get("coordOf") and orgs.get(me["coordOf"])
     if not org or me["id"] not in (org.get("coordinators") or ()):
@@ -254,21 +246,18 @@ def org_view(me, body, _id):
     members, shelters = orgs.members(org["id"]), orgs.shelters(org)
     points = orgs.area(shelters, orgs.with_duty(members))
     names = {m["id"]: m["name"] for m in members}
-    checked = not org.get("unchecked")
-    out = {"id": org["id"], "name": org["name"], "joinCode": org["joinCode"], "members": members,
-           "shelters": shelters, "hours": hours, "hasArea": bool(points), "now": store.now(), "checked": checked,
-           # Where people sleep, only for an NGO whoever runs Raat has checked.
-           "reports": [report_card(inc, names) for inc in orgs.reports(points, hours)] if checked else []}
-    if org["id"] == (orgs.independent() or {}).get("id"):
-        out["toCheck"] = orgs.unchecked()
-    return out
+    return {"id": org["id"], "name": org["name"], "joinCode": org["joinCode"], "members": members,
+            "shelters": shelters, "hours": hours, "hasArea": bool(points), "now": store.now(),
+            "reports": [report_card(inc, names, bool(org.get("unchecked"))) for inc in orgs.reports(points, hours)]}
 
 
-def report_card(inc, ours):
-    """A report as the NGO sees it. Nothing about who made it."""
+def report_card(inc, ours, roughly=False):
+    """A report as the NGO sees it. Nothing about who made it. [roughly]: anyone can sign an NGO up, so one that did
+    sees where people sleep only to within a few streets, unless one of its own volunteers went."""
     vol = inc.get("claimedBy", "")
+    at = area(inc) if roughly and vol not in ours else {"lat": inc["lat"], "lng": inc["lng"]}
     return {"id": inc["id"], "status": inc["status"], "outcome": inc.get("outcome", ""), "urgency": inc["urgency"],
-            "lat": inc["lat"], "lng": inc["lng"], "place": inc.get("place", ""), **said(inc),
+            **at, "place": inc.get("place", ""), **said(inc),
             "summaryEn": inc["summaryEn"], "summaryHi": inc["summaryHi"], "createdAt": inc["createdAt"],
             "reports": inc.get("reports", 1), "asking": len(inc.get("asking") or ()),
             "volunteerName": inc.get("volunteerName", ""), "volunteerId": vol if vol in ours else "",
@@ -283,7 +272,7 @@ def ask_again(me, _body, inc_id):
     org = coordinator(me)
     inc = store.get("INC", inc_id)
     points = orgs.area(orgs.shelters(org), orgs.with_duty(orgs.members(org["id"])))
-    if not inc or org.get("unchecked") or not orgs.in_area(points, inc):
+    if not inc or not orgs.in_area(points, inc):
         raise Http(404, "not_found")
     if not store.reopen(inc, org["name"]):
         raise Http(409, "not_unfilled")
@@ -319,7 +308,7 @@ def add_shelter(me, body, _id):
     if number is None:
         raise Http(400, "bad_phone")
     orgs.add_shelter(org["id"], name, _float(body, "lat", -90, 90), _float(body, "lng", -180, 180),
-                     _int(body.get("beds", 0), 0, 500, "beds"), number, unchecked=bool(org.get("unchecked")))
+                     _int(body.get("beds", 0), 0, 500, "beds"), number)
     return org_view(me, None, None)
 
 
@@ -765,7 +754,6 @@ ROUTES = [(m, re.compile(f"^{p}$"), f) for m, p, f in (
     ("GET", "/org", org_view),
     ("POST", "/coordinators", become_coordinator),
     ("POST", "/ngos", register_ngo),
-    ("POST", "/org/ngos/([^/]+)/check", check_ngo),
     ("POST", "/org/members/([^/]+)/approve", approve_member),
     ("POST", "/org/members/([^/]+)/remove", remove_member),
     ("POST", "/org/code", new_join_code),

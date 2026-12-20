@@ -2,7 +2,7 @@
 // restarts while a report moves along. The same screens as ui/ReportScreens.kt and VolunteerScreens.kt.
 import * as core from "./core.js";
 import { HEM, House, ROWS, WEAVE_ROWS, fromId, fromVoice } from "./knit.js";
-import { createMap, hasMap, plainMap } from "./map.js";
+import { circle, createMap, hasMap, plainMap } from "./map.js";
 import { Stage, isCalm, yarnBall } from "./stage.js";
 import { words } from "./strings.js";
 
@@ -320,6 +320,9 @@ function areaMap(pick) {
     if (!r) return;
     ({ gl, map } = r);
     map.on("load", () => {
+      // Round a picked report whose exact spot this NGO is not shown.
+      map.addSource("dm-rough", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "dm-rough", type: "fill", source: "dm-rough", slot: "top", paint: { "fill-color": "#FF86B4", "fill-opacity": .22, "fill-emissive-strength": 1 } });
       map.addSource("dm-strands", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "dm-strands", type: "line", source: "dm-strands", slot: "top", layout: { "line-cap": "round" },
         paint: { "line-color": "#FF86B4", "line-width": 3, "line-dasharray": [0.5, 2], "line-emissive-strength": 1 } });
@@ -340,7 +343,12 @@ function areaMap(pick) {
     const want = new Map();
     for (const s of o.shelters) want.set("s" + s.id, { p: s, cls: "dm-shelter", label: s.name, sub: t.nBeds(s.beds), title: `${s.name}: ${t.nBeds(s.beds)}` });
     for (const v of vols) want.set("v" + v.id, { p: v, cls: "dm-vol" + (v.job ? " busy" : ""), title: v.name });
-    for (const r of reports) want.set("r" + r.id, { p: r, cls: `dm-rep k-${bucket(r)}${r.id === sel ? " chosen" : ""}`, title: `${t.bucket[bucket(r)]}: ${summary(r)}`, r });
+    // Rough spots fall on a grid: those on the same point stand in a ring round it, so each can be tapped.
+    const at = r => r.radiusM && `${r.lat},${r.lng}`, spot = r => {
+      const same = reports.filter(x => at(x) && at(x) === at(r)), i = same.indexOf(r), a = i / same.length * 2 * Math.PI, d = same.length > 1 ? 11 + 2 * same.length : 0;
+      return [Math.round(Math.sin(a) * d), Math.round(-Math.cos(a) * d)];
+    };
+    for (const r of reports) want.set("r" + r.id, { p: r, off: spot(r), cls: `dm-rep k-${bucket(r)}${r.id === sel ? " chosen" : ""}`, title: `${t.bucket[bucket(r)]}: ${summary(r)}`, r });
     for (const [k, m] of marks) if (!want.has(k)) { m.remove(); marks.delete(k); }
     for (const [k, w] of want) {
       let m = marks.get(k);
@@ -355,6 +363,7 @@ function areaMap(pick) {
         m = new gl.Marker({ element: dom }).setLngLat([+w.p.lng, +w.p.lat]).addTo(map);
         marks.set(k, m);
       } else m.setLngLat([+w.p.lng, +w.p.lat]);
+      m.setOffset(w.off ?? [0, 0]);
       const dom = m.getElement(), b = dom.children[1];
       dom.firstChild.className = "dm " + w.cls;
       dom.title = w.title;
@@ -376,6 +385,7 @@ function areaMap(pick) {
       map.fitBounds(b, { padding: 80, maxZoom: 13.5, duration: 900 });
     }
     const r = sel && reports.find(x => x.id === sel);
+    map.getSource("dm-rough")?.setData({ type: "FeatureCollection", features: r?.radiusM ? [circle(+r.lat, +r.lng, r.radiusM)] : [] });
     if (r && chosen !== sel) map.easeTo({ center: [+r.lng, +r.lat], zoom: Math.max(map.getZoom(), 14), duration: 700 });
     chosen = sel;
   }
@@ -839,9 +849,8 @@ const screens = {
     const map = areaMap(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
     const peopleBox = h("div", { className: "manage people-sec" }), sheltersBox = h("div", { className: "manage shelters-sec" });
     // First steps for a new NGO, at the top on a phone and in the left column on a wide screen.
-    const startBox = h("div", { className: "start-box" }), checkBox = h("div", { className: "start-box" });
-    let checkSeen = null;
-    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs)), checkBox, startBox),
+    const startBox = h("div", { className: "start-box" });
+    const dash = h("div", { className: "dash" }, h("div", { className: "head" }, name, live, h("nav", { className: "sections" }, Object.values(secs)), startBox),
       legend, map.el, feed, peopleBox, sheltersBox);
 
     // Volunteers: the join link, who is waiting, who is in.
@@ -902,7 +911,6 @@ const screens = {
     const row = r => h("button", { type: "button", className: "report k-" + bucket(r), onclick: () => { sel = r.id; paint(); } },
       h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", r.place, t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
     const queue = (o, list) => {
-      if (o.checked === false) return [note(t.reportsAfterCheck, "warn")];
       if (!o.hasArea) return [note(t.noArea, "warn")];
       if (!list.length) return [note(t.quiet(o.hours))];
       const urgent = list.filter(r => bucket(r) === "need" || bucket(r) === "emergency"), rest = list.filter(r => !urgent.includes(r));
@@ -918,7 +926,7 @@ const screens = {
         note([t.ago(ago(r.createdAt)), r.place, t.sentBy(r.reports)].filter(Boolean).join(", ")), r.otherGroup && note(t.otherGroup),
         h("div", {}, tag(r.urgency)), h("p", { className: "strong" }, summary(r)), facts(r),
         r.status === "UNFILLED" && [note(t.askAgainNote, "warn"), main(t.askAgain, () => core.askAgain(r.id))],
-        go(t.openInMaps, directions(r), "route"), rule(), h("h2", { className: "strong" }, t.nearestOurs),
+        r.radiusM ? note(t.roughly) : go(t.openInMaps, directions(r), "route"), rule(), h("h2", { className: "strong" }, t.nearestOurs),
         near.length ? h("ul", { className: "people" }, near.map(({ m, d }) => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name),
           note(m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? t.onDutyAway(d) : t.offDutyCall)),
         h("a", { className: "patch quiet small", href: "tel:" + m.phone, "aria-label": m.name }, icon("call", 18), h("span", {}, m.phone))))) : note(t.noneOfOurs),
@@ -948,25 +956,13 @@ const screens = {
       map.put(o, shown, sel);
       const quiet = !picked && !shown.length;
       dash.classList.toggle("quiet", quiet);
-      map.tip(quiet ? (o.checked === false ? t.reportsAfterCheck : o.hasArea ? t.quiet(o.hours) : "") : "");
+      map.tip(quiet && o.hasArea ? t.quiet(o.hours) : "");
       const f = JSON.stringify(picked ? [sel, picked] : [shown, o.hasArea, Math.floor(Date.now() / 60000)]);
       if (f !== feedSeen) {
         const keep = feed.scrollTop;
         feedSeen = f;
         feed.replaceChildren(...[picked ? detail(o, picked) : queue(o, shown)].flat(2).filter(Boolean));
         feed.scrollTop = keep;
-      }
-      // A new NGO waits to be checked; whoever runs Raat sees the ones waiting.
-      const ck = JSON.stringify([o.checked, o.toCheck]);
-      if (ck !== checkSeen) {
-        checkSeen = ck;
-        checkBox.replaceChildren(...[
-          o.checked === false && h("div", { className: "card" }, h("h2", { className: "strong" }, t.notCheckedTitle), note(t.notCheckedBody)),
-          o.toCheck?.length && h("div", { className: "card" }, h("h2", { className: "strong" }, t.toCheckTitle), note(t.toCheckNote),
-            h("ul", { className: "people" }, o.toCheck.map(n => h("li", {},
-              h("div", {}, h("p", { className: "strong" }, n.name), note([n.contact, n.city, t.ago(ago(n.at))].filter(Boolean).join(", ")),
-                h("a", { className: "note", href: "tel:" + n.phone }, n.phone)),
-              h("div", { className: "acts" }, button("patch quiet small", t.checkNgo, () => core.checkNgo(n.id)))))))].filter(Boolean));
       }
       const st = JSON.stringify([o.shelters.length, o.members.map(m => m.status)]);
       if (st !== startSeen) {

@@ -281,8 +281,7 @@ def test_a_volunteer_deletes_everything_mid_job(fast, codes):
 
 
 def test_an_ngos_only_coordinator_deletes_their_details(w, codes):
-    raat, raat_coord, _ = ngo(w, "Raat") if not codes(False) else None
-    orgs.make_independent(raat["id"])
+    codes(False)
     empty, full, vol = w.phone(), w.phone(), w.phone()
     w.call("POST", "/ngos", SIGNUP, empty)
     _, view = w.call("POST", "/ngos", {**SIGNUP, "name": "Full Trust"}, full)
@@ -291,7 +290,6 @@ def test_an_ngos_only_coordinator_deletes_their_details(w, codes):
         assert w.call("POST", "/me/delete", {}, t)[1]["coordinates"] == ""
         assert w.call("GET", "/org", None, t)[0] == 403
     assert "9811122333" not in str(store.table().scan()["Items"]) and "Meera" not in str(store.table().scan()["Items"])
-    assert w.call("GET", "/org", None, raat_coord)[1]["toCheck"] == []
     names = {o["name"] for o in store.table().scan(FilterExpression=Attr("joinCode").exists())["Items"]}
-    assert names == {"Raat", "Full Trust"}  # it has someone waiting; the empty one is gone
+    assert names == {"Full Trust"}  # it has someone waiting; the empty one is gone
     assert me(w, vol)["org"] == "Full Trust"

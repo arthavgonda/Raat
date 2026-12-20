@@ -207,9 +207,10 @@ never asks for anything.
 
 An NGO registers itself on the website or in the app ("Run an NGO? Register it", in the profile) and gets its
 dashboard and join code at once. In the app the sign-up and the dashboard open on a page inside it, in the app's
-look and language; they are the web app's own pages, so there is one dashboard to keep. Until the Raat team has phoned and checked it, two things wait: its shelters
-are not offered to volunteers, since a made-up shelter could lure people, and its dashboard does not show
-reports, which say where people sleep. The Raat team sees new NGOs on its dashboard and checks each with one tap.
+look and language; they are the web app's own pages, so there is one dashboard to keep. The beds it
+adds are offered to volunteers at once. Nobody checks an NGO that signs itself up, so its dashboard shows a report as a
+volunteer sees it before saying yes: what is needed, and a circle a few streets wide. It gets the exact spot once one
+of its own volunteers goes.
 
 </details>
 
@@ -425,7 +426,7 @@ To ask volunteers and coordinators to confirm an email, deploy with `EMAIL_CODES
 Then add the groups that approve volunteers:
 
 ```
-.venv/bin/python ngo.py independent        # Raat's own group: volunteers with no NGO, and NGOs to check
+.venv/bin/python ngo.py independent        # Raat's own group: volunteers with no NGO
 .venv/bin/python ngo.py add "NGO name"      # an NGO; prints a coordinator link that works once
 .venv/bin/python ngo.py link <id>           # a new coordinator link
 .venv/bin/python ngo.py list

@@ -60,7 +60,7 @@ const STYLE = `
 `;
 
 /** A circle of [m] metres around a point, as a polygon. */
-function circle(lat, lng, m) {
+export function circle(lat, lng, m) {
   const pts = [];
   for (let i = 0; i <= 64; i++) {
     const a = i / 64 * 2 * Math.PI;

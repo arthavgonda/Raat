@@ -1,8 +1,10 @@
-"""An NGO signs itself up on the website and runs its dashboard at once. Until whoever runs Raat has
-phoned and checked it, its shelters are not offered and its dashboard shows no reports."""
+"""An NGO signs itself up on the website and runs its dashboard at once. Its beds are offered straight away;
+it sees reports as volunteers do before they say yes, roughly where."""
+import json
+
 from conftest import HERE
 
-from raat import orgs, store
+from raat import geo, store
 
 from test_open_volunteering import raat_group
 
@@ -16,7 +18,7 @@ def sign_up(w, **change):
 
 def test_an_ngo_signs_up_and_runs_its_dashboard_at_once(w):
     me, s, view = sign_up(w)
-    assert s == 200 and view["name"] == "Sahara Trust" and view["checked"] is False and len(view["joinCode"]) > 4
+    assert s == 200 and view["name"] == "Sahara Trust" and len(view["joinCode"]) > 4
     assert w.call("GET", "/me", None, me)[1]["coordinates"] == "Sahara Trust"
     # Its join code works: people join and its coordinator approves them.
     vol = w.phone()
@@ -24,37 +26,50 @@ def test_an_ngo_signs_up_and_runs_its_dashboard_at_once(w):
     assert b == {"status": "pending", "org": "Sahara Trust"}
 
 
-def test_until_checked_its_shelters_are_not_offered_and_reports_are_hidden(w):
-    _, raat = raat_group(w)
+def test_its_beds_are_offered_at_once(w):
+    me, _, _ = sign_up(w)
+    s, view = w.call("POST", "/org/shelters", {"name": "Night shelter", "lat": HERE[0] + .01, "lng": HERE[1], "beds": 6}, me)
+    assert s == 200 and view["shelters"][0]["beds"] == 6
+    assert [s["name"] for s in store.shelters_near(*HERE)] == ["Night shelter"]
+
+
+def test_it_sees_reports_at_once_but_only_roughly_where(w):
+    """Anyone can sign an NGO up, so it sees no more than a volunteer does before saying yes."""
+    raat_group(w)
     me, _, view = sign_up(w)
     w.call("POST", "/org/shelters", {"name": "Night shelter", "lat": HERE[0] + .01, "lng": HERE[1], "beds": 6}, me)
     ravi = w.volunteer("Ravi")
     w.report()
     w.offered(ravi)  # the report has been read and is being dispatched
-    assert store.shelters_near(*HERE) == []
-    assert w.call("GET", "/org", None, me)[1]["reports"] == []
-    # Whoever runs Raat sees it waiting, with a number to call, and checks it.
-    [waiting] = w.call("GET", "/org", None, raat)[1]["toCheck"]
-    assert (waiting["name"], waiting["contact"], waiting["phone"], waiting["city"]) == ("Sahara Trust", "Meera", "9811122333", "Dehradun")
-    assert w.call("POST", f"/org/ngos/{waiting['id']}/check", {}, raat)[1]["toCheck"] == []
-    assert [s["name"] for s in store.shelters_near(*HERE)] == ["Night shelter"]
-    after = w.call("GET", "/org", None, me)[1]
-    assert after["checked"] is True and len(after["reports"]) == 1
+    [r] = w.call("GET", "/org", None, me)[1]["reports"]
+    assert r["radiusM"] == 450 and (r["lat"], r["lng"]) != HERE
+    assert geo.haversine_m(r["lat"], r["lng"], *HERE) < 450  # the circle holds the spot
+    assert str(HERE[0]) not in json.dumps(r) and str(HERE[1]) not in json.dumps(r)
 
 
-def test_only_whoever_runs_raat_can_check(w):
-    raat_group(w)
+def test_it_sees_the_exact_spot_once_one_of_its_own_goes(w):
     me, _, view = sign_up(w)
-    other, _, _ = sign_up(w, name="Other Trust")
-    assert w.call("POST", f"/org/ngos/{view['id']}/check", {}, other)[0] == 404
-    assert w.call("POST", f"/org/ngos/{view['id']}/check", {}, me)[0] == 404
-    assert orgs.get(view["id"])["unchecked"]
+    asha = w.phone()
+    w.call("POST", "/volunteers", {"name": "Asha", "inviteCode": view["joinCode"], "phone": "98765 43210"}, asha)
+    w.call("POST", f"/org/members/{asha.split('.')[0]}/approve", {}, me)
+    w.call("POST", "/duty", {"onDuty": True, "lat": HERE[0] + .004, "lng": HERE[1], "blankets": 2}, asha)
+    w.report()
+    offer = w.offered(asha)
+    assert "radiusM" in w.call("GET", "/org", None, me)[1]["reports"][0]
+    w.call("POST", f"/jobs/{offer['id']}/accept", {}, asha)
+    [r] = w.call("GET", "/org", None, me)[1]["reports"]
+    assert (r["lat"], r["lng"]) == HERE and "radiusM" not in r
 
 
-def test_ngos_added_by_whoever_runs_raat_need_no_check(w):
+def test_ngos_added_by_whoever_runs_raat_see_the_exact_spot(w):
     from test_orgs import ngo
     _, coord, _ = ngo(w)
-    assert w.call("GET", "/org", None, coord)[1]["checked"] is True
+    w.call("POST", "/org/shelters", {"name": "Night shelter", "lat": HERE[0] + .01, "lng": HERE[1], "beds": 6}, coord)
+    ravi = w.volunteer("Ravi")
+    w.report()
+    w.offered(ravi)
+    [r] = w.call("GET", "/org", None, coord)[1]["reports"]
+    assert (r["lat"], r["lng"]) == HERE and "radiusM" not in r
 
 
 def test_sign_up_needs_a_name_a_person_and_a_phone_and_is_limited(w):
