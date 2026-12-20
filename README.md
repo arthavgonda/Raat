@@ -450,9 +450,9 @@ cd backend && .venv/bin/python -m pytest       # 178 tests, including two volunt
 <summary><picture><img src="docs/w-todo.webp" alt="Not done yet" width="300"></picture></summary>
 
 - Volunteers' phones check for requests every few seconds. Push notifications would save battery.
-- Email codes for volunteers and coordinators, and Delete my details, are built and tested but not on the live site
-  yet. Until the codes are on, nothing checks the name and number a volunteer types. With Cognito's own emails, about
-  45 codes can go out a day; more needs Amazon SES. A phone number is still never checked.
+- Email codes for volunteers and coordinators are built and tested but switched off on the live site. Until they are on,
+  nothing checks the name and number a volunteer types. With Cognito's own emails, about 45 codes can go out a day; more
+  needs Amazon SES. A phone number is still never checked.
 - On the web a volunteer has to keep the page open to be asked; the Android app is better for that.
 - The Hindi needs a native speaker's review, and the emergency signs and first-aid lines a clinician's.
 
