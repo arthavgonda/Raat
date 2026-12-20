@@ -336,7 +336,7 @@ dialog.sheet { margin: auto auto 0; width: 100%; max-width: 520px; max-height: c
 dialog.sheet[open] { display: flex; }
 dialog.sheet::backdrop { background: rgb(51 7 28 / .72); }
 dialog.sheet::after { content: ""; position: absolute; inset: 6px 6px 0; border: 1.6px dashed var(--rani); border-bottom: 0; border-radius: 22px 22px 0 0; pointer-events: none; }
-dialog.sheet .scroll { overflow: hidden auto; padding: 22px 22px 10px; display: flex; flex-direction: column; gap: 10px; }
+dialog.sheet .scroll { outline: none; overflow: hidden auto; padding: 22px 22px 10px; display: flex; flex-direction: column; gap: 10px; }
 dialog.sheet .acts { display: flex; flex-direction: column; gap: 2px; padding: 8px 22px calc(10px + env(safe-area-inset-bottom)); }
 @keyframes rise { from { transform: translateY(25%); opacity: 0; } }
 @media (min-width: 700px) {
@@ -597,6 +597,6 @@ body.emergency::after { background-color: var(--deep); }
 .picker > .patch { align-self: flex-start; }
 /* The email code: six figures, set apart to be read off one by one. */
 .field .digits { font-size: 28px; line-height: 34px; letter-spacing: .32em; text-align: center; }
-.tickline { display: flex; align-items: center; gap: 8px; color: var(--rani); }
 .yours { margin-top: 4px; }
 .yours .link { align-self: flex-start; text-decoration: underline; text-underline-offset: 3px; }
+.mail h2, .mail .stack > p { text-align: center; }

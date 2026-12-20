@@ -521,6 +521,7 @@ fun NewStepsSheet(s: State, perms: Perms, busy: Boolean, go: VolunteerActions, l
     val str = LocalStrings.current
     val asking = remember { needs(s, perms) }
     val form = rememberEmailForm()
+    val mail = Need.EMAIL in asking && s.needsEmail
     BackHandler(onBack = later)
     Box(
         Modifier.fillMaxSize().background(Kohl.copy(alpha = .72f))
@@ -529,33 +530,25 @@ fun NewStepsSheet(s: State, perms: Perms, busy: Boolean, go: VolunteerActions, l
     ) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Pine).knitted()
-                .stitched(Rani, 28.dp, 6.dp).navigationBarsPadding().semantics { paneTitle = str.upTitle }
+                .stitched(Rani, 28.dp, 6.dp).navigationBarsPadding().semantics { paneTitle = if (mail) str.email.title else str.travelTitle }
                 .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 10.dp),
         ) {
           // The buttons stay in reach however much there is to read above them.
           Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
-            Text(str.upTitle, style = MaterialTheme.typography.headlineSmall)
-            if (Need.EMAIL in asking || Need.TRAVEL in asking) {
-                Note(str.upBody)
-                Spacer(Modifier.height(2.dp))
-            }
-            if (Need.EMAIL in asking) EmailPart(s, form, go, big = false)
-            if (Need.TRAVEL in asking) {
-                if (Need.EMAIL in asking) StitchRule()
-                TravelPart(s.travel, busy, go::setTravel, big = false)
-            }
-            if (Need.PERMISSIONS in asking) {
-                StitchRule()
+            // The email has the sheet to itself; whatever else is asked comes after it.
+            if (mail) EmailPart(s, form, go, big = false)
+            if (!mail && Need.TRAVEL in asking) TravelPart(s.travel, busy, go::setTravel, big = false)
+            if (!mail && Need.PERMISSIONS in asking) {
+                if (Need.TRAVEL in asking) StitchRule()
                 val askPerm = LocalAskPerm.current
                 PermissionsPart(perms, onlyMissing = true, big = false) { p -> askPerm(p, if (p == Perm.LOCATION) str.pLocationDuty else str.pNotify) {} }
             }
-            if (Need.HOW in asking) {
+            if (!mail && Need.HOW in asking) {
                 StitchRule()
                 HowPart(big = false)
             }
           }
-            // The email first; then there is something to be done with.
-            if (Need.EMAIL in asking && s.needsEmail) EmailButton(s, form, go)
+            if (mail) EmailButton(s, form, go)
             else MainButton(str.done, go::finishSetup, enabled = !busy && (Need.TRAVEL !in asking || s.travel.isNotEmpty()))
             LinkButton(str.upLater, later, Modifier.align(Alignment.CenterHorizontally))
         }

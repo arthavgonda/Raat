@@ -574,8 +574,73 @@ def notify():
                      markers=[("ask", *ASK), ("yes", *YES), ("no", *NO)])
 
 
+def mail():
+    """Confirming an email. Ask: a knitted envelope, shut with a sweater button, floats by on its thread. Open: the
+    button turns, the flap lifts, a letter comes up and six figures land on it. Code: they ripple while it waits."""
+    OP, T = 184, 64                       # ask 0-60, open T-122, code 122-182
+    rnd = random.Random(11)
+    sky = layer("sky", window(), *night(rnd, OP, stars=7, moon=(322, 122), periods=(30, 60)), op=OP)
+
+    def floating(f, rest):
+        """f(u) over each of the two loops, at rest while it opens."""
+        turn = [(t, f(t / 60)) for t in range(0, 61, 3)]
+        return keys(*turn, (T, rest), *[(t + 122, v) for t, v in turn], ease="linear")
+
+    sin = lambda u: math.sin(2 * math.pi * u)
+    trail = [look(d, line=c, width=w, lop=keys((0, 70), (T, 70), (T + 10, 0)),
+                  dash=(10, 12, loop(60, [(0, 0), (59.99, -44 * 2, "hold")], 0, OP, ease="linear")))
+             for d, c, w in (("M34,266 C62,296 84,246 104,252", "haldi", 4), ("M44,226 C66,244 80,208 102,216", "wool", 3))]
+
+    # The envelope, about its own middle: 208 wide, its top edge at -62.
+    flap = lambda y, c=0: f"M-100,-62 C-60,{-62 + (y + 62) * .42} -22,{y - c} 0,{y} C22,{y - c} 60,{-62 + (y + 62) * .42} 100,-62 Z"
+    body = "M-104,-58 C-104,-66 -96,-66 -90,-61 L0,22 L90,-61 C96,-66 104,-66 104,-58 L104,56 C104,66 98,72 88,72 L-88,72 C-98,72 -104,66 -104,56 Z"
+    lift = [(0, 20), (T + 8, 20, "in"), (T + 15, -62)]
+    closed = morph((0, flap(20, 4)), (T + 8, flap(20, 4), "in"), (T + 15, flap(-61, 0)))
+    edge = morph((0, flap(13, 4)), (T + 8, flap(13, 4), "in"), (T + 15, flap(-61, 0)))
+    opened = morph((0, flap(-63, 0)), (T + 15, flap(-63, 0), "out"), (T + 25, flap(-138, -4)))
+    button = group(
+        look(ell(0, 0, 44), fill="haldi", fk=-.3), look(ell(0, -2, 42), fill="haldi"), look(ell(0, -2, 30), line="haldi", lk=-.2, width=2.5),
+        look("M-5,-7 L5,3 M5,-7 L-5,3", line="madder", width=3.4, name="thread"),
+        p=keys(*[(t[0], [0, t[1]]) + tuple(t[2:]) for t in lift]),
+        s=keys((0, [100, 100]), (T, [100, 100], "back"), (T + 7, [112, 112]), (T + 8, [112, 112], "in"), (T + 15, [100, 0])),
+        r=keys((0, 0), (T, 0, "back"), (T + 8, 90)), o=keys((0, 100), (T + 15, 100, "hold"), (T + 16, 0)), name="button")
+    xs = [-65 + 26 * n for n in range(6)]
+    figures = []
+    for n, x in enumerate(xs):
+        at = T + 34 + 4 * n
+        up = [(122 + t, [x, -22 - 7 * max(0, sin(t / 60 - n * .09)) ** 2]) for t in range(0, 61, 3)]
+        figures.append(look(rect(x, -22, 21, 30, 6), fill="lichen", op=55, name="box"))
+        figures.append(look(ell(0, 0, 12), fill="madder" if n % 2 else "rani", fk=0 if n % 2 else -.12, p=keys((0, [x, -22]), *up, ease="linear"),
+                            s=keys((0, [0, 0]), (at, [0, 0], "back"), (at + 7, [100, 100])), name="figure"))
+    letter = group(look(rect(0, 72, 180, 66), fill="wool", fk=.35, o=keys((0, 0, "hold"), (T + 26, 100)), name="its foot"),
+                   look(rect(0, -2, 180, 112, 10), fill="wool", fk=.35), *figures,
+                   look("M-72,14 L72,14 M-72,30 L20,30", line="lichen", width=5, lop=70),
+                   p=keys((0, [0, 6]), (T + 18, [0, 6], "back"), (T + 34, [0, -76])), name="letter")
+    diamonds = range(-91, 92, 26)
+    front = [look(body, fill="rani", name="wool"),
+             look(rect(0, 46, 208, 25), fill="madder", name="band"),
+             look("".join(f"M{x},36 L{x + 10},46 L{x},56 L{x - 10},46 Z " for x in diamonds), fill="wool"),
+             look("".join(f"M{x},42 L{x + 4},46 L{x},50 L{x - 4},46 Z " for x in diamonds), fill="haldi"),
+             look("M-93,-52 L0,33 L93,-52", line="wool", width=2.6, dash=(7, 7), lop=keys((0, 0), (T + 12, 0), (T + 18, 90)), name="stitches")]
+    envelope = layer(
+        "envelope",
+        group(look("M-100,-62 L100,-62 L100,60 L-100,60 Z", fill="madder", name="inside"),
+              look(opened, fill="rani", fk=-.22, o=keys((0, 0), (T + 14, 0, "hold"), (T + 15, 100)), name="flap, open"),
+              letter, *front,
+              look(closed, fill="rani", fk=-.12, o=keys((0, 100), (T + 15, 100, "hold"), (T + 16, 0)), name="flap"),
+              look(edge, line="wool", width=2.4, dash=(7, 7), lop=85, o=keys((0, 100), (T + 12, 100, "hold"), (T + 13, 0)), name="stitches"),
+              button,
+              p=floating(lambda u: [200 + 3 * sin(u), 222 - 7 * sin(u)], [200, 222]),
+              r=keys((0, -4), (30, 1), (60, -4), (T, -4), (T + 14, 0), (122, 0), (152, 2), (182, 0)),
+              s=keys((0, [100, 100]), (T, [100, 100]), (T + 7, [104, 95]), (T + 16, [97, 104]), (T + 26, [100, 100])), name="envelope"), op=OP)
+    shade = layer("shade", look(ell(200, 340, 170, 16), fill="pine", op=70,
+                                a=(200, 340), p=(200, 340), s=keys((0, [100, 100]), (15, [92, 92]), (45, [108, 108]), (60, [100, 100]), (122, [100, 100]), (137, [92, 92]), (167, [108, 108]), (182, [100, 100]))), op=OP)
+    return animation("mail", OP, sky, shade, layer("trail", *trail, op=OP), envelope, layer("sparks", *burst(200, 128, T + 26, n=10, r0=60, r1=150), op=OP),
+                     markers=[("ask", 0, 60), ("open", T, 122 - T), ("code", 122, 60)])
+
+
 SCENES = {"welcome": welcome, "permissions": permissions, "waiting": waiting, "searching": searching,
-          "coming": coming, "helped": helped, "location": location, "voice": voice, "notify": notify}
+          "coming": coming, "helped": helped, "location": location, "voice": voice, "notify": notify, "mail": mail}
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 COPIES = [os.path.join(ROOT, "app", "src", "main", "res", "raw"), os.path.join(ROOT, "web", "lottie")]

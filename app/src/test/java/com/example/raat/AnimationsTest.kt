@@ -19,7 +19,7 @@ import java.io.File
 class AnimationsTest {
     private val animations = mapOf(
         "welcome" to R.raw.welcome, "permissions" to R.raw.permissions, "waiting" to R.raw.waiting,
-        "searching" to R.raw.searching, "coming" to R.raw.coming, "helped" to R.raw.helped,
+        "searching" to R.raw.searching, "coming" to R.raw.coming, "helped" to R.raw.helped, "mail" to R.raw.mail,
     )
 
     @Test fun allPlayOnAndroid() {
@@ -31,6 +31,7 @@ class AnimationsTest {
             assertNotNull("$name did not load: ${result.exception}", composition)
             assertEquals("$name uses things Android cannot draw", emptyList<String>(), composition!!.warnings.toList())
             if (name == "welcome") assertNotNull("welcome needs its loop marker", composition.getMarker("loop"))
+            if (name == "mail") for (part in listOf("ask", "open", "code")) assertNotNull("mail needs its $part part", composition.getMarker(part))
             val frames = listOf(0f, composition.endFrame * .3f, composition.endFrame * .6f, composition.endFrame - 1)
             for (frame in frames) {
                 val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)

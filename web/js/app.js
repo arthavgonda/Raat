@@ -1335,13 +1335,14 @@ function emailPart(big) {
   const code = h("input", { inputMode: "numeric", autocomplete: "one-time-code", maxLength: 7, className: "code digits",
     oninput: () => { draw(); if (digits(code.value) === 6) press(); } });
   const help = note(""), codeHelp = note(""), sentTo = body("", "soft");
+  // A knitted envelope: it floats shut, and opens once the code is on its way.
+  const SHUT = { loop: "ask" }, OPEN = { intro: "open", loop: "code" };
+  const scene = lottie("mail", short() ? 110 : 180, S.codeTo ? OPEN : SHUT);
   const again = link("", () => { code.value = ""; core.sendCode(S.codeTo); });
-  const ngo = S.tab === "ngo" || S.registering || S.emailAsk === "ngo" || S.emailAsk === "link";
-  const title = words => big ? rising(words) : h("h2", { className: "strong" }, words);
-  const ask = h("div", { className: "stack" }, title(t.emailTitle), body(ngo ? t.emailBodyNgo : t.emailBody, "soft"), field(t.yourEmail, address, help));
+  const title = words => big ? rising(words) : h("h2", { className: "mid" }, words);
+  const ask = h("div", { className: "stack" }, title(t.emailTitle), field(t.yourEmail, address, help));
   const type = h("div", { className: "stack" }, title(t.codeTitle), sentTo, field(t.codeLabel, code, codeHelp),
     h("div", { className: "row wrap" }, again, link(t.otherEmail, () => { code.value = ""; core.otherEmail(); })));
-  const done = h("p", { className: "strong tickline" }, icon("check", 22), h("span", {}, t.emailDone));
   const ready = () => !S.busy && (S.codeTo ? digits(code.value) === 6 : /^\S+@\S+\.\S+$/.test(address.value.trim()));
   function press() {
     if (!ready()) return;
@@ -1350,18 +1351,20 @@ function emailPart(big) {
   address.addEventListener("keydown", enter(press));
   code.addEventListener("keydown", enter(press));
   let sent = null;
-  return { el: h("div", {}, ask, type, done), press, update(b) {
+  return { el: h("div", { className: big ? "stack" : "stack mail" }, scene, ask, type), press, update(b) {
     const waiting = !!S.codeTo, finished = !S.needsEmail, wrong = EMAIL_WRONG.includes(S.notice) ? t[S.notice] : "";
-    hide(ask, finished || waiting);
-    hide(type, finished || !waiting);
-    hide(done, !finished);
+    hide(ask, waiting);
+    hide(type, !waiting);
     text(sentTo, t.codeBody(S.codeTo));
-    for (const [el, fine] of [[help, t.emailHelp], [codeHelp, t.codeHelp]]) { text(el, wrong || fine); el.classList.toggle("warn", !!wrong); }
+    for (const el of [help, codeHelp]) { text(el, wrong); hide(el, !wrong); el.classList.toggle("warn", !!wrong); }
     const left = core.codeWait();
     text(again, left ? t.codeAgainIn(left) : t.codeAgain);
     again.disabled = S.busy || left > 0;
     if (b && !finished) { text(b.querySelector("span"), waiting ? t.codeCheck : t.codeSend); b.disabled = !ready(); }
-    if (sent !== null && sent !== S.codeTo && !finished) (waiting ? code : address).focus({ preventScroll: true });
+    if (sent !== null && sent !== S.codeTo && !finished) {
+      if (!sent !== !waiting) scene.play(waiting ? OPEN : SHUT);
+      (waiting ? code : address).focus({ preventScroll: true });
+    }
     sent = S.codeTo;
   } };
 }
@@ -1426,19 +1429,21 @@ function newSteps() {
     if (S.tab === "ngo") return S.org ? null : core.inApp ? core.leaveApp() : core.openTab("report");
     if (!only) core.finishSetup();
   });
-  const el = h("dialog", { className: "sheet", "aria-label": t.upTitle },
-    h("div", { className: "scroll" }, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, t.upTitle),
-      (email || travel) && note(S.tab === "ngo" ? t.upBodyNgo : t.upBody), email && email.el, travel && [email && rule(), travel.el],
-      perms && [rule(), perms.el], asking.includes("how") && [rule(), howPart(false)]),
-    h("div", { className: "acts" }, done, later));
+  // The email has the sheet to itself; whatever else is asked comes after it.
+  const rest = h("div", { className: "stack" }, travel && travel.el, perms && [travel && rule(), perms.el], asking.includes("how") && [rule(), howPart(false)]);
+  const el = h("dialog", { className: "sheet", "aria-label": email ? t.emailTitle : t.travelTitle },
+    h("div", { className: "scroll", tabIndex: -1, autofocus: true }, email && email.el, rest), h("div", { className: "acts" }, done, later));
   el.addEventListener("cancel", e => { e.preventDefault(); later.click(); });
   document.body.append(el);
   el.showModal();
   return { el, update() {
     travel && travel.update();
     perms && perms.update();
-    if (email && S.needsEmail) return email.update(done);
-    if (email) { email.update(); text(done.querySelector("span"), t.upDone); }
+    const mail = !!email && S.needsEmail;
+    hide(rest, mail);
+    if (email) hide(email.el, !mail);
+    if (mail) return email.update(done);
+    text(done.querySelector("span"), t.upDone);
     done.disabled = S.busy || (asking.includes("travel") && !S.travel);
   } };
 }
