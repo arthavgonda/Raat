@@ -242,7 +242,7 @@ private fun Tray(picked: List<String>, go: ChatActions) {
                 }
             }
         }
-        Text(s.chatPicked(picked.size), Modifier.padding(horizontal = 6.dp), color = Lichen, style = MaterialTheme.typography.labelLarge)
+        Text(s.chatPicked(picked.size), Modifier.padding(horizontal = 6.dp), color = Lichen, style = MaterialTheme.typography.labelMedium)
     }
 }
 

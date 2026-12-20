@@ -229,7 +229,7 @@ fun DutyScreen(d: Duty, busy: Boolean, go: VolunteerActions, org: String = "") {
         }
     }) {
         Rising(if (d.onDuty) s.onDuty else s.offDuty, MaterialTheme.typography.displaySmall)
-        Text(if (d.onDuty) s.onDutyBody else s.offDutyBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
+        if (d.onDuty) Text(s.onDutyBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
         if (org.isNotEmpty()) Note(s.dutySeen(org))
         StitchRule()
         Blankets(d.blankets, if (d.onDuty) null else go::setBlankets)

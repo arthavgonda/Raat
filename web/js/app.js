@@ -45,6 +45,7 @@ const ICONS = {
   close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
   photos: "M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z",
   lock: "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z",
+  people: "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
   share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A3 3 0 1 0 6 15c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z",
 };
 function icon(name, size = 22) {
@@ -109,13 +110,13 @@ const body = (text, cls = "") => h("p", { className: "body " + cls }, text);
 const rule = () => h("hr");
 const field = (label, input, help) => h("label", { className: "field" }, h("span", {}, label), input, help);
 /** For what is hard to undo: the first tap asks, the second does it. */
-function sure(label, f) {
+function sure(label, f, ask = t.sure) {
   let armed = null;
   const b = h("button", { type: "button", className: "link small", onclick: () => {
     if (armed) { clearTimeout(armed); armed = null; return f(); }
-    b.textContent = t.sure;
+    b.textContent = ask;
     b.classList.add("warn");
-    armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove("warn"); }, 3000);
+    armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove("warn"); }, 4000);
   } }, label);
   return b;
 }
@@ -330,13 +331,19 @@ function areaMap(pick) {
       if (last) put(...last);
     });
     map.on("click", e => { if (e.originalEvent.target === map.getCanvas()) pick(null); });
+    // The list beside it opening or closing changes its size, which would leave the picked report at an edge.
+    map.on("resize", () => {
+      const r = last && last[1].find(x => x.id === last[2]);
+      if (r) map.jumpTo({ center: [+r.lng, +r.lat], zoom: Math.max(map.getZoom(), 14) });
+    });
   }).catch(() => {});
 
   function put(o, reports, sel) {
     last = [o, reports, sel];
     el.setAttribute("aria-label", t.mapLabel);
-    key.replaceChildren(h("span", { className: "v" }, t.legendVolunteer), h("span", { className: "s" }, t.legendShelter));
     const vols = o.members.filter(m => m.lat !== undefined), all = [...reports, ...o.shelters, ...vols];
+    key.replaceChildren(h("span", { className: "v" }, t.legendVolunteer));
+    hide(key, !vols.length);
     text(empty, o.hasArea ? "" : t.noArea);
     hide(empty, !empty.textContent);
     if (!ready) return;
@@ -345,6 +352,7 @@ function areaMap(pick) {
     for (const v of vols) want.set("v" + v.id, { p: v, cls: "dm-vol" + (v.job ? " busy" : ""), title: v.name });
     // Rough spots fall on a grid: those on the same point stand in a ring round it, so each can be tapped.
     const at = r => r.radiusM && `${r.lat},${r.lng}`, spot = r => {
+      if (!at(r)) return [0, 0];
       const same = reports.filter(x => at(x) && at(x) === at(r)), i = same.indexOf(r), a = i / same.length * 2 * Math.PI, d = same.length > 1 ? 11 + 2 * same.length : 0;
       return [Math.round(Math.sin(a) * d), Math.round(-Math.cos(a) * d)];
     };
@@ -830,7 +838,7 @@ const screens = {
   ngo() {
     let sec = "tonight", sel = null, seen = null, peopleSeen = null, sheltersSeen = null, feedSeen = null, startSeen = null, painted = 0;
     const off = new Set();  // kinds of report hidden from the map and the list
-    const name = h("h1", { className: "mid" }), live = note("", "updated");
+    const name = h("h1", { className: "mid" }), live = note("", "updated stale");
     const tab = (id, label) => {
       const count = h("span", { className: "count" });
       return Object.assign(h("button", { type: "button", className: "sec", onclick: () => { sec = id; sel = null; paint(); } }, h("span", {}, label), count), { count });
@@ -843,9 +851,8 @@ const screens = {
       return Object.assign(h("button", { type: "button", className: "bucket k-" + k, onclick: () => { off.has(k) ? off.delete(k) : off.add(k); paint(); } },
         h("i", { "aria-hidden": "true" }), h("span", {}, t.bucket[k]), n), { n, kind: k });
     });
-    const onDuty = note(""), bedsFree = note("");
     const legend = h("div", { className: "legend" }, h("div", { className: "windows" }, windows),
-      h("div", { className: "buckets", role: "group", "aria-label": t.showHide }, kinds), h("div", { className: "sums" }, onDuty, bedsFree));
+      h("div", { className: "buckets", role: "group", "aria-label": t.showHide }, kinds));
     const map = areaMap(id => { sel = id; paint(); }), feed = h("aside", { className: "feed" });
     const peopleBox = h("div", { className: "manage people-sec" }), sheltersBox = h("div", { className: "manage shelters-sec" });
     // First steps for a new NGO, at the top on a phone and in the left column on a wide screen.
@@ -855,15 +862,12 @@ const screens = {
 
     // Volunteers: the join link, who is waiting, who is in.
     const code = h("p", { className: "mid pink code" }), url = note(""), waiting = h("ul", { className: "people" }), joined = h("ul", { className: "people" });
-    const none = [note(t.nobodyWaiting), note(t.noVolunteers)];
-    // Sharing it, then what happens: the steps from the link to a volunteer on duty.
-    const next = h("ol", { className: "checklist next" }, t.joinNext.map(line => h("li", {}, line)));
+    const none = note(t.noVolunteers), asked = h("div", {}, h("h2", { className: "strong" }, t.waiting), note(t.callFirst), waiting);
     peopleBox.append(h("div", { className: "card" }, note(t.joinLinkNote), code,
-      h("div", { className: "row" }, button("patch main small", t.shareLink, shareJoin, "share")),
-      h("h2", { className: "strong" }, t.joinNextTitle), next, h("div", { className: "row end" }, sure(t.newCode, core.newJoinCode))),
-    h("h2", { className: "strong" }, t.waiting), waiting, none[0], h("h2", { className: "strong" }, t.volunteers), joined, none[1]);
+      h("div", { className: "row between" }, button("patch main small", t.shareLink, shareJoin, "share"), sure(t.newCode, core.newJoinCode))),
+      asked, h("h2", { className: "strong" }, t.volunteers), joined, none);
     // In the Android app this page has no profile of its own.
-    if (core.inApp) peopleBox.append(rule(), yourDetails());
+    if (core.inApp) peopleBox.append(forgetLink());
     const person = m => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name), m.removedBefore && note(t.removedBefore, "warn"), h("a", { className: "note", href: "tel:" + m.phone }, m.phone),
       note(m.status === "pending" ? t.joinedAgo(ago(m.at)) : [m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? `${t.stOn}, ${t.lastSeenAgo(m.seenMin)}` : t.stOff, t.blanketsN(m.blankets ?? 0)].join(", "))),
     h("div", { className: "acts" }, m.status === "pending" && button("patch quiet small", t.approve, () => core.approve(m.id)), sure(t.remove, () => core.removeMember(m.id))));
@@ -908,8 +912,10 @@ const screens = {
     };
 
     // Tonight: what needs a person first, then everything else. Or one report, in full.
+    // Its place, unless the sentence about it says so already.
+    const where = r => r.place && !summary(r).includes(r.place) ? r.place : "";
     const row = r => h("button", { type: "button", className: "report k-" + bucket(r), onclick: () => { sel = r.id; paint(); } },
-      h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", r.place, t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
+      h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", where(r), t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
     const queue = (o, list) => {
       if (!o.hasArea) return [note(t.noArea, "warn")];
       if (!list.length) return [note(t.quiet(o.hours))];
@@ -921,16 +927,19 @@ const screens = {
         .map(m => ({ m, d: m.lat === undefined ? Infinity : core.metresBetween(r, m) })).sort((a, b) => a.d - b.d).slice(0, 5);
       const story = timeline();
       story.put(r);
-      return [h("button", { type: "button", className: "link small back", onclick: () => { sel = null; paint(); } }, "← " + t.allReports),
-        h("p", { className: "state k-" + bucket(r) }, h("i", { "aria-hidden": "true" }), t.card[r.status]?.(r) ?? ""),
-        note([t.ago(ago(r.createdAt)), r.place, t.sentBy(r.reports)].filter(Boolean).join(", ")), r.otherGroup && note(t.otherGroup),
-        h("div", {}, tag(r.urgency)), h("p", { className: "strong" }, summary(r)), facts(r),
-        r.status === "UNFILLED" && [note(t.askAgainNote, "warn"), main(t.askAgain, () => core.askAgain(r.id))],
-        r.radiusM ? note(t.roughly) : go(t.openInMaps, directions(r), "route"), rule(), h("h2", { className: "strong" }, t.nearestOurs),
-        near.length ? h("ul", { className: "people" }, near.map(({ m, d }) => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name),
+      const over = r.status === "RESOLVED", said = facts(r, false);
+      return [h("div", { className: "detail" }, h("button", { type: "button", className: "link small back", onclick: () => { sel = null; paint(); } }, "← " + t.allReports),
+        h("div", { className: "row between" }, h("p", { className: "state k-" + bucket(r) }, h("i", { "aria-hidden": "true" }), t.card[r.status]?.(r) ?? ""), !over && tag(r.urgency)),
+        body(summary(r)), said.children.length && said,
+        note([where(r), t.ago(ago(r.createdAt)), t.sentBy(r.reports)].filter(Boolean).join(", ")), r.otherGroup && note(t.otherGroup),
+        r.status === "UNFILLED" && main(t.askAgain, () => core.askAgain(r.id)),
+        r.radiusM ? note(t.roughly) : go(t.openInMaps, directions(r), "route"),
+        // Nobody to phone once it is over.
+        !over && h("h2", { className: "strong" }, t.nearestOurs),
+        !over && (near.length ? h("ul", { className: "people" }, near.map(({ m, d }) => h("li", {}, h("div", {}, h("p", { className: "strong" }, m.name),
           note(m.job ? t.onJob : m.asked ? t.beingAsked : m.onDuty ? t.onDutyAway(d) : t.offDutyCall)),
-        h("a", { className: "patch quiet small", href: "tel:" + m.phone, "aria-label": m.name }, icon("call", 18), h("span", {}, m.phone))))) : note(t.noneOfOurs),
-        rule(), story];
+        h("a", { className: "patch quiet small", href: "tel:" + m.phone, "aria-label": m.name }, icon("call", 18), h("span", {}, m.phone))))) : note(t.noneOfOurs)),
+        story)];
     };
 
     function paint() {
@@ -942,15 +951,13 @@ const screens = {
       for (const [k, b] of Object.entries(secs)) b.setAttribute("aria-current", k === sec ? "page" : "false");
       const ours = o.members.filter(m => m.status !== "pending"), asking = o.members.length - ours.length, total = o.shelters.reduce((a, s) => a + s.beds, 0);
       text(secs.tonight.count, String(o.reports.length));
-      text(secs.people.count, asking ? t.nWaiting(asking) : String(ours.length));
+      text(secs.people.count, asking ? t.nWaiting(asking) : t.nOnDuty(ours.filter(m => m.onDuty).length));
       secs.people.count.classList.toggle("warn", asking > 0);
       text(secs.shelters.count, t.nBeds(total));
       windows.forEach(b => b.setAttribute("aria-pressed", String(b.hours === o.hours)));
       const counts = {};
       o.reports.forEach(r => { counts[bucket(r)] = (counts[bucket(r)] ?? 0) + 1; });
-      kinds.forEach(b => { text(b.n, String(counts[b.kind] ?? 0)); b.setAttribute("aria-pressed", String(!off.has(b.kind))); b.classList.toggle("zero", !counts[b.kind]); });
-      text(onDuty, t.onDutyOf(ours.filter(m => m.onDuty).length, ours.length));
-      text(bedsFree, t.bedsFreeIn(total, o.shelters.length));
+      kinds.forEach(b => { text(b.n, String(counts[b.kind] ?? 0)); b.setAttribute("aria-pressed", String(!off.has(b.kind))); hide(b, !counts[b.kind]); });
       const shown = o.reports.filter(r => !off.has(bucket(r))), picked = o.reports.find(r => r.id === sel);
       if (!picked) sel = null;
       map.put(o, shown, sel);
@@ -976,7 +983,8 @@ const screens = {
         text(url, core.joinLink());
         waiting.replaceChildren(...o.members.filter(m => m.status === "pending").map(person));
         joined.replaceChildren(...ours.map(person));
-        [waiting, joined].forEach((list, i) => hide(none[i], list.children.length > 0));
+        hide(asked, !waiting.children.length);
+        hide(none, joined.children.length > 0);
       }
       const sh = JSON.stringify(o.shelters);
       if (sh !== sheltersSeen) {
@@ -994,8 +1002,8 @@ const screens = {
         addNow.disabled = S.busy || !shelterName.value.trim() || !place.at;
         step.update(false, 500);
         const s = Math.round((Date.now() - S.orgAt) / 1000);
-        text(live, !S.org ? "" : s < 20 ? t.live : t.updatedAgo(s));
-        live.classList.toggle("stale", s >= 20);
+        text(live, t.updatedAgo(s));
+        hide(live, !S.org || s < 20);
         const now = JSON.stringify([S.org && { ...S.org, now: 0 }, S.lang]);
         if (now !== seen || Date.now() - painted > 60000) { seen = now; painted = Date.now(); paint(); }
       },
@@ -1006,7 +1014,7 @@ const screens = {
     const on = S.duty.onDuty, step = blankets(() => S.duty.blankets, core.setBlankets), none = note(t.noBlankets, "warn");
     const press = on ? quiet(t.endDuty, () => core.setDuty(false)) : main(t.goOnDuty, () => core.setDuty(true));
     return {
-      top: [rising(on ? t.onDuty : t.offDuty), body(on ? t.onDutyBody : t.offDutyBody, "soft"), S.memberOrg && note(t.dutySeen(S.memberOrg)), rule(),
+      top: [rising(on ? t.onDuty : t.offDuty), on && body(t.onDutyBody, "soft"), S.memberOrg && note(t.dutySeen(S.memberOrg)), rule(),
         h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsYouHave), step)],
       bottom: [none, press],
       update() {
@@ -1275,12 +1283,13 @@ function timeline() {
     Array.from({ length: 24 }, (_, i) => `L${(6 + 3.5 * Math.sin((i + 1) / 24 * 2 * Math.PI)).toFixed(2)} ${((i + 1) / .24).toFixed(1)}`).join("")}"/></svg>`;
   const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
   el.put = r => {
-    const steps = r.timeline.filter(e => t.step[e.code]), first = el.children.length === 0;
+    const said = e => t.step[e.code](e.name, e.n);
+    const steps = r.timeline.filter(e => t.step[e.code]).filter((e, i, all) => !i || said(e) !== said(all[i - 1])), first = el.children.length === 0;
     // A report that joins an earlier one takes over its history, so steps already shown can change.
     const same = [...el.children].findIndex((row, i) => row.dataset.at !== `${steps[i]?.t}${steps[i]?.code}`);
     if (same >= 0) [...el.children].slice(same).forEach(row => row.remove());
     steps.slice(el.children.length).forEach((e, i) => {
-      const row = h("li", {}, h("span", {}, t.step[e.code](e.name, e.n)), h("time", {}, clock.format(e.t * 1000).replace(/\s?[ap]m/i, "")));
+      const row = h("li", {}, h("span", {}, said(e)), h("time", {}, clock.format(e.t * 1000).replace(/\s?[ap]m/i, "")));
       row.dataset.at = `${e.t}${e.code}`;
       row.insertAdjacentHTML("afterbegin", strand);
       row.style.setProperty("--wait", (first ? 250 : 0) + i * 130 + "ms");
@@ -1370,10 +1379,7 @@ function emailPart(big) {
 }
 
 /** What is kept about them, and a way to have it deleted. */
-function yourDetails(before = () => {}) {
-  return h("div", { className: "stack yours" }, h("p", { className: "looks-title" }, t.yourDetails), S.email && note(t.emailIs(S.email)),
-    note(S.coordinator ? t.forgetNoteNgo : t.forgetNote), sure(t.forget, () => { before(); core.forgetMe(); }));
-}
+const forgetLink = (before = () => {}) => sure(t.forget, () => { before(); core.forgetMe(); }, S.coordinator ? t.forgetSureNgo : t.forgetSure);
 
 function choice(label, onclick, ico) {
   return h("button", { type: "button", className: "choice" + (ico ? " tall" : ""), "aria-pressed": "false", onclick: e => { navigator.vibrate?.(12); onclick(e); } },
@@ -1385,7 +1391,7 @@ function travelPart(big) {
   const modes = ["foot", "cycle", "bike", "car"].map(m => Object.assign(choice(t.travelModes[m], () => S.busy || core.setTravel(m), { foot: "walk", cycle: "cycle", bike: "bike", car: "car" }[m]), { m }));
   const reach = note("");
   const el = h("div", { className: "stack" }, big ? rising(t.travelTitle) : h("h2", { className: "strong" }, t.travelTitle),
-    body(t.travelBody, big ? "soft" : "soft note"), h("div", { className: "choices" }, modes), reach);
+    h("div", { className: "choices" }, modes), reach);
   return { el, update() {
     modes.forEach(b => b.setAttribute("aria-pressed", String(S.travel === b.m)));
     text(reach, S.travel ? t.travelReach(S.travel) : "");
@@ -1406,7 +1412,7 @@ function permsPart(onlyMissing, big, buttons = true) {
     } };
   };
   const rows = [row("location", "pin", t.permLocation, t.permLocationWhy, core.allowLocation), row("notify", "bell", t.permNotify, t.permNotifyWhy, core.allowNotify)];
-  const el = h("div", { className: "stack" }, big && [rising(t.permsTitle), body(t.permsBody, "soft")], rows.map(r => r.el));
+  const el = h("div", { className: "stack" }, big && rising(t.permsTitle), rows.map(r => r.el));
   return { el, update() { rows.forEach(r => r.update()); } };
 }
 
@@ -1706,7 +1712,6 @@ function shareBox(s) {
     h("div", { className: "scroll" },
       h("div", { className: "row between" }, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, t.shareLink),
         h("button", { type: "button", className: "x", "aria-label": t.close, onclick: shut }, icon("close", 24))),
-      note(t.shareBoxNote(S.org.name)),
       h("div", { className: "apps" }, ...APPS.map(app), more),
       h("div", { className: "linkbox" }, field, copyBtn),
       h("p", { className: "note" }, t.shareCodeNote, " ", h("b", { className: "pink" }, s.code))));
@@ -1720,9 +1725,9 @@ function profile() {
   const el = h("dialog", { className: "sheet", "aria-label": t.profile });
   const shut = () => { el.close(); el.remove(); };
   const go = m => { shut(); if (m !== mode()) core.openTab(m); };
-  const row = (m, ico, label, sub) => {
+  const row = (m, ico, label) => {
     const b = h("button", { type: "button", className: "patch " + (m === mode() ? "main" : "quiet"), "aria-current": String(m === mode()),
-      onclick: () => go(m) }, icon(ico, 26), h("span", {}, h("b", {}, label), h("small", {}, sub)), m === mode() && h("i", { className: "tick" }, icon("check", 22)));
+      onclick: () => go(m) }, icon(ico, 26), h("span", {}, label), m === mode() && h("i", { className: "tick" }, icon("check", 22)));
     return b;
   };
   const looks = LOOKS.map(k => h("button", { type: "button", className: "choice", "aria-pressed": String(lookPicked() === k), onclick: () => {
@@ -1731,20 +1736,19 @@ function profile() {
     looks.forEach((b, i) => b.setAttribute("aria-pressed", String(LOOKS[i] === k)));
     draw();
   } }, { auto: t.lookAuto, light: t.lookLight, dark: t.lookDark }[k]));
-  const who = core.joined() ? (S.pending ? t.waitingFor(S.pending) : t.volunteerAt(S.memberOrg)) : S.coordinator || t.noAccount;
+  const who = S.pending ? t.waitingFor(S.pending) : S.email || (core.joined() ? t.volunteerAt(S.memberOrg) : S.coordinator || t.noAccount);
   el.append(
     h("div", { className: "scroll" },
       h("div", { className: "whoami" }, h("span", { className: "label light me", "aria-hidden": "true" }, initial() ?? icon("person", 28)),
         h("div", {}, h("h2", { className: "mid", tabIndex: -1, autofocus: true }, S.name && initial() ? S.name : t.profile), note(who))),
       h("hr"),
       h("div", { className: "menu" },
-        row("report", "mic", t.meReport, t.meReportSub),
-        row("volunteer", "bike", core.joined() ? t.meVolunteering : t.firstVolunteer, core.joined() ? t.meVolunteeringSub : t.meJoinSub),
-        S.coordinator && row("ngo", "share", t.meNgo, S.coordinator)),
-      h("p", { className: "looks-title" }, t.look),
+        row("report", "mic", t.meReport),
+        row("volunteer", "bike", core.joined() ? t.meVolunteering : t.firstVolunteer),
+        S.coordinator && row("ngo", "people", t.meNgo)),
       h("div", { className: "looks", role: "group", "aria-label": t.look }, ...looks),
       !S.coordinator && link(t.registerNgoLink, () => { shut(); core.setRegistering(true); }),
-      (core.joined() || S.coordinator) && yourDetails(shut)),
+      (core.joined() || S.coordinator) && forgetLink(shut)),
     h("div", { className: "acts" }, link(t.close, shut)));
   el.addEventListener("cancel", e => { e.preventDefault(); shut(); });
   el.addEventListener("click", e => { if (e.target === el) shut(); });

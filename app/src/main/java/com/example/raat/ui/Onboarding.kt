@@ -448,7 +448,6 @@ private fun ColumnScope.TravelPart(travel: String, busy: Boolean, pick: (String)
     val s = LocalStrings.current
     if (big) Rising(s.travelTitle, MaterialTheme.typography.displaySmall)
     else Text(s.travelTitle, style = MaterialTheme.typography.titleLarge)
-    Text(s.travelBody, color = Lichen, style = if (big) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
     for (row in TRAVEL.chunked(2)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         for (m in row) Choice(s.travelModes.getValue(m), travel == m, Modifier.weight(1f), modeIcon.getValue(m)) { if (!busy) pick(m) }
     }
@@ -458,10 +457,7 @@ private fun ColumnScope.TravelPart(travel: String, busy: Boolean, pick: (String)
 @Composable
 private fun ColumnScope.PermissionsPart(perms: Perms, onlyMissing: Boolean, big: Boolean, ask: (Perm) -> Unit) {
     val s = LocalStrings.current
-    if (big) {
-        Rising(s.permsTitle, MaterialTheme.typography.displaySmall)
-        Text(s.permsBody, color = Lichen, style = MaterialTheme.typography.bodyLarge)
-    }
+    if (big) Rising(s.permsTitle, MaterialTheme.typography.displaySmall)
     // Each row still off asks again, through the pop-up.
     if (!onlyMissing || !perms.location) PermissionRow(Glyph.Pin, s.permLocation, s.permLocationWhy, perms.location) { ask(Perm.LOCATION) }
     if (!onlyMissing || !perms.notify) PermissionRow(Bell, s.permNotify, s.permNotifyWhy, perms.notify) { ask(Perm.NOTIFY) }
@@ -481,7 +477,7 @@ private fun PermissionRow(icon: ImageVector, title: String, why: String, on: Boo
         }
         if (on) Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             Icon(Check, null, Modifier.size(20.dp), Lichen)
-            Text(s.permOn, color = Lichen, style = MaterialTheme.typography.labelLarge)
+            Text(s.permOn, color = Lichen, style = MaterialTheme.typography.titleMedium)
         } else if (allow != null) {
             val source = remember { MutableInteractionSource() }
             Box(
@@ -489,7 +485,7 @@ private fun PermissionRow(icon: ImageVector, title: String, why: String, on: Boo
                     .clickable(source, null, role = Role.Button, onClick = allow).heightIn(min = 48.dp).widthIn(min = 72.dp)
                     .padding(horizontal = 14.dp),
                 Alignment.Center,
-            ) { Text(s.permAllow, color = OnRani, style = MaterialTheme.typography.labelLarge) }
+            ) { Text(s.permAllow, color = OnRani, style = MaterialTheme.typography.titleMedium) }
         }
     }
 }

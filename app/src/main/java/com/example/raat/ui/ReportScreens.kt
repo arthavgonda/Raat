@@ -283,7 +283,9 @@ private fun YarnTimeline(r: ReportView) {
     val s = LocalStrings.current
     val calm = LocalCalm.current
     val clock = remember { SimpleDateFormat("h:mm", Locale.ENGLISH) }
-    val steps = r.timeline.mapNotNull { e -> s.step(e)?.let { e to it } }
+    // The same step twice running is told once.
+    val all = r.timeline.mapNotNull { e -> s.step(e)?.let { e to it } }
+    val steps = all.filterIndexed { i, (_, text) -> i == 0 || all[i - 1].second != text }
     val beat by rememberInfiniteTransition(label = "knot").animateFloat(0f, 1f, infiniteRepeatable(tween(950), RepeatMode.Reverse), label = "knot")
     // Steps already there appear one after another; a new one appears at once.
     val shown = remember { intArrayOf(0) }

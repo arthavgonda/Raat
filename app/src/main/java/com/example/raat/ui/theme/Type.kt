@@ -22,15 +22,19 @@ private fun wide(size: Int, line: Int) =
     TextStyle(lineHeightStyle = Even, fontFamily = AnekWide, fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight.ExtraBold)
 
 // Line heights leave room for Devanagari vowel signs above and below.
+// Six sizes, the same as the website's: a page's title 37, a sheet's 25, a heading 19, text 17, a note 15, small print 13.
+// The wide face is for titles and the main button only. Every style in use is set here: one that is not falls back to Roboto.
 val Typography = Typography(
     displayLarge = wide(92, 96),
     displaySmall = wide(37, 47),
-    headlineMedium = wide(26, 34),
-    titleLarge = text(21, 27, FontWeight.Bold),
-    titleMedium = text(18, 24, FontWeight.Bold),
-    bodyLarge = text(18, 25),
-    bodyMedium = text(16, 22),
+    headlineMedium = wide(25, 32),
+    headlineSmall = wide(25, 32),
+    titleLarge = text(19, 25, FontWeight.Bold),
+    titleMedium = text(17, 24, FontWeight.Bold),
+    bodyLarge = text(17, 24),
+    bodyMedium = text(15, 21),
+    bodySmall = text(13, 17),
     labelLarge = wide(19, 25),
-    labelMedium = text(15, 20, FontWeight.Bold),
-    labelSmall = text(14, 18),
+    labelMedium = text(15, 21, FontWeight.Bold),
+    labelSmall = text(13, 17),
 )

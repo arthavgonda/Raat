@@ -280,28 +280,25 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, set
                         Text(if (initial != null) s.duty.name else str.profile, style = type.headlineSmall)
                         Note(when {
                             s.pending.isNotEmpty() -> str.waitingFor(s.pending)
+                            s.email.isNotEmpty() -> s.email
                             s.isVolunteer -> str.volunteerAt(s.memberOrg)
                             else -> str.noAccount
                         })
                     }
                 }
                 FairIsle()
-                MenuRow(Glyph.Mic, str.meReport, str.meReportSub, !volunteering) { choose(false) }
-                MenuRow(
-                    modeIcon.getValue("bike"), if (s.joined) str.meVolunteering else str.firstVolunteer,
-                    if (s.joined) str.meVolunteeringSub else str.meJoinSub, volunteering,
-                ) { choose(true) }
+                MenuRow(Glyph.Mic, str.meReport, !volunteering) { choose(false) }
+                MenuRow(modeIcon.getValue("bike"), if (s.joined) str.meVolunteering else str.firstVolunteer, volunteering) { choose(true) }
                 // An NGO this phone registered: its dashboard, inside the app.
-                if (s.ngo.isNotEmpty()) MenuRow(Glyph.Group, s.ngo, str.ngoOpen, false) { close(); openNgo() }
+                if (s.ngo.isNotEmpty()) MenuRow(Glyph.Group, str.ngoOpen, false) { close(); openNgo() }
                 // Dark, light, or as the phone is set (the default). Dark is the better one outdoors at night.
-                Text(str.look.uppercase(), Modifier.padding(top = 6.dp), color = Lichen, style = type.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((k, label) in listOf("" to str.lookAuto, "light" to str.lookLight, "dark" to str.lookDark)) {
                         Choice(label, s.look == k, Modifier.weight(1f).heightIn(min = 48.dp)) { setLook(k) }
                     }
                 }
                 if (s.ngo.isEmpty()) LinkButton(str.registerNgo, { close(); openNgo() }, Modifier.align(Alignment.CenterHorizontally))
-                if (s.joined) YourDetails(s, forget)
+                if (s.joined) ForgetLink(forget, Modifier.align(Alignment.CenterHorizontally))
             }
             LinkButton(str.close, close, Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
         }
@@ -309,20 +306,17 @@ fun ProfileSheet(s: State, volunteering: Boolean, choose: (Boolean) -> Unit, set
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, title: String, sub: String, here: Boolean, pick: () -> Unit) {
+private fun MenuRow(icon: ImageVector, title: String, here: Boolean, pick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val ink = if (here) OnRani else Wool
     Row(
-        Modifier.squash(source).fillMaxWidth().heightIn(min = 72.dp)
+        Modifier.squash(source).fillMaxWidth().heightIn(min = 60.dp)
             .embroidered(if (here) Rani else Moss, 20.dp, edge(if (here) Rani else Moss), if (here) OnRani.copy(alpha = .45f) else null)
             .clickable(source, null, role = Role.Button, onClick = pick).padding(horizontal = 20.dp, vertical = 12.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(26.dp), ink)
-        Column(Modifier.weight(1f)) {
-            Text(title, color = ink, style = MaterialTheme.typography.titleMedium)
-            Text(sub, color = ink.copy(alpha = .8f), style = MaterialTheme.typography.bodyMedium)
-        }
+        Text(title, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.titleLarge)
         if (here) Icon(Check, null, Modifier.size(22.dp), ink)
     }
 }

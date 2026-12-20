@@ -169,7 +169,7 @@ class EmailScreensTest {
         assertEquals("a•••a@x.org", now.email)
         // Their details, in the profile: deleting asks once more.
         rule.onNodeWithContentDescription(t.profile).performClick()
-        sees(e.confirmed("a•••a@x.org"))
+        sees("a•••a@x.org")
         rule.onNodeWithText(e.forget).performScrollTo().performClick()
         assertTrue("POST /me/delete" !in server.asked)
         sees(e.sure)

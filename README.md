@@ -349,8 +349,9 @@ flowchart LR
   drawn again on the phone, so where they were taken and the phone's details are left out, and the server cuts
   anything of that kind it still finds. Messages and photos are deleted after a day.
 - Recordings are deleted after a day, and reports after 30 days.
-- A volunteer's name and phone number are kept until they press **Delete my details** in their profile. An NGO's contact
-  goes when the person who registered it does the same. Someone an NGO removed leaves a mark saying so, and nothing
+- A volunteer's name and phone number are kept until they press **Delete my details** in their profile. Reports they
+  helped with keep their first name until those are deleted. An NGO's contact goes when the person who registered it
+  does the same. Someone an NGO removed leaves a mark saying so, and nothing
   else.
 - Raat keeps no email address: only a hash, to know someone again on a new phone, and a
   masked copy (`a•••a@gmail.com`) to show them. Amazon Cognito holds the address to send the code, and is told to

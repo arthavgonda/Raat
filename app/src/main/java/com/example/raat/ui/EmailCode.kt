@@ -24,7 +24,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.raat.EmailText
 import com.example.raat.LocalStrings
 import com.example.raat.Notice
@@ -79,7 +78,7 @@ fun EmailPart(s: State, form: EmailForm, go: VolunteerActions, big: Boolean) {
     val type = MaterialTheme.typography
     val sent = s.codeTo.isNotEmpty()
     @Composable fun Title(text: String) = if (big) Rising(text, type.displaySmall) else
-        Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = type.titleLarge.copy(fontSize = 26.sp, lineHeight = 32.sp))
+        Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = type.headlineSmall)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val wrong = wrong(s.notice, t)
         Lottie(
@@ -122,16 +121,11 @@ fun EmailPage(s: State, go: VolunteerActions) {
 
 internal fun leaveEmail(s: State, go: VolunteerActions) = if (s.codeTo.isEmpty()) go.dropEmail() else go.otherEmail()
 
-/** What is kept about them, and a way to have it deleted: asks once more, then does it. */
+/** Deletes what Raat keeps about them, on a second tap that says what it costs. */
 @Composable
-fun YourDetails(s: State, forget: () -> Unit) {
+fun ForgetLink(forget: () -> Unit, modifier: Modifier = Modifier) {
     val t = LocalStrings.current.email
     var armed by remember { mutableStateOf(false) }
-    LaunchedEffect(armed) { if (armed) { delay(3000); armed = false } }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(t.yourDetails.uppercase(), color = Lichen, style = MaterialTheme.typography.labelMedium)
-        if (s.email.isNotEmpty()) Note(t.confirmed(s.email))
-        Note(t.forgetNote)
-        LinkButton(if (armed) t.sure else t.forget, { if (armed) forget() else armed = true })
-    }
+    LaunchedEffect(armed) { if (armed) { delay(4000); armed = false } }
+    LinkButton(if (armed) t.sure else t.forget, { if (armed) forget() else armed = true }, modifier)
 }
