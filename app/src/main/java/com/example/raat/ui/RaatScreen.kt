@@ -282,7 +282,9 @@ fun RaatScreen(
     // Each step of a job or report stirs the cloth.
     val change = listOf(here, state.report?.status, state.duty.job?.status, state.duty.onDuty)
     val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-    val mapHeight = (LocalConfiguration.current.screenHeightDp * if (LocalConfiguration.current.screenHeightDp < 700) .4f else .44f).dp + status
+    // On the way, the buttons matter more than the sky over the city.
+    val onWay = here == At.JOB && state.duty.job?.status != "ARRIVED"
+    val mapHeight = (LocalConfiguration.current.screenHeightDp * if (onWay) .33f else if (LocalConfiguration.current.screenHeightDp < 700) .4f else .44f).dp + status
     var profileOpen by rememberSaveable(profile) { mutableStateOf(profile) }
     CompositionLocalProvider(LocalAskPerm provides askPerm) { Surface(color = ground, contentColor = Wool) { Box(Modifier.knitted()) {
         // Kept once loaded, and hidden off the map screens, so going back to one is instant.

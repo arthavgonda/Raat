@@ -99,7 +99,7 @@ interface ChatActions {
 
 /** The way into the chat, with how many messages are new. Shown once someone has said they will go. */
 @Composable
-fun ChatButton(chat: Chat?, job: Boolean, unread: Int, go: ChatActions) {
+fun ChatButton(chat: Chat?, unread: Int, go: ChatActions) {
     if (chat == null || !chat.open && chat.messages.isEmpty()) return
     val s = LocalStrings.current
     val source = remember { MutableInteractionSource() }
@@ -109,10 +109,10 @@ fun ChatButton(chat: Chat?, job: Boolean, unread: Int, go: ChatActions) {
         Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         Icon(Glyph.Chat, null, Modifier.size(22.dp), Wool)
-        Text(if (job) s.chatWithReporter else s.chatWith(chat.volunteer.ifBlank { "?" }), Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium)
+        Text(s.chatWith(chat.volunteer.ifBlank { "?" }), Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium)
         if (unread > 0) Text(
             "$unread", Modifier.sizeIn(minWidth = 24.dp).clip(CircleShape).background(Rani).padding(horizontal = 7.dp, vertical = 1.dp),
-            color = OnRani, style = MaterialTheme.typography.labelLarge,
+            color = OnRani, style = MaterialTheme.typography.labelSmall,
         )
     }
 }

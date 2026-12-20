@@ -1,18 +1,11 @@
 package com.example.raat.ui
 
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import com.example.raat.MoreBlankets
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,8 +16,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,42 +36,53 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.example.raat.ui.theme.Pine
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.raat.Duty
 import com.example.raat.Job
-import com.example.raat.dialPhone
-import com.example.raat.shownPhone
 import com.example.raat.Lang
 import com.example.raat.LocalLang
 import com.example.raat.LocalStrings
-import com.example.raat.R
+import com.example.raat.MoreBlankets
 import com.example.raat.Offer
+import com.example.raat.R
+import com.example.raat.dialPhone
+import com.example.raat.shownPhone
 import com.example.raat.ui.theme.Fir
 import com.example.raat.ui.theme.Haldi
 import com.example.raat.ui.theme.Kohl
 import com.example.raat.ui.theme.Lichen
 import com.example.raat.ui.theme.Madder
 import com.example.raat.ui.theme.OnRani
+import com.example.raat.ui.theme.Pine
 import com.example.raat.ui.theme.Rani
 import com.example.raat.ui.theme.Seam
 import com.example.raat.ui.theme.Sun
 import com.example.raat.ui.theme.Wool
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 interface VolunteerActions : ChatActions {
     /** The NGO sign-up, or its dashboard once there is one, on a page inside the app. */
@@ -207,15 +213,36 @@ private fun Stepper(n: Int, range: IntRange, onChange: (Int) -> Unit) =
     }
 
 @Composable
-internal fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, color: Color = Wool, tint: Color = Pine, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     // A sweater's button. On a stepper the - and + are the thread, through two or four buttonholes.
     val holes = when (icon) { Glyph.Plus -> 4; Glyph.Minus -> 2; else -> 0 }
     Box(
-        Modifier.squash(source).size(52.dp).alpha(if (enabled) 1f else .5f).sweaterButton(Wool, holes)
+        Modifier.squash(source).size(52.dp).alpha(if (enabled) 1f else .5f).sweaterButton(color, holes)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         Alignment.Center,
-    ) { if (holes == 0) Icon(icon, null, Modifier.size(24.dp), Pine) }
+    ) { if (holes == 0) Icon(icon, null, Modifier.size(24.dp), tint) }
+}
+
+/** Something that can be done about a person or a place: [word] under its button, [about] it for a screen reader. */
+private class Tool(val icon: ImageVector, val word: String, val about: String = word, val enabled: Boolean = true, val unread: Int = 0, val go: () -> Unit)
+
+/** Sweater buttons in a row, a word under each. The first is the one most wanted, in pink. */
+@Composable
+private fun Tools(list: List<Tool>) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceEvenly) {
+    list.forEachIndexed { i, t ->
+        Column(Modifier.weight(1f).widthIn(max = 92.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+            Box {
+                RoundButton(t.icon, t.about, t.enabled, if (i == 0) Rani else Wool, if (i == 0) OnRani else Pine, t.go)
+                if (t.unread > 0) Text(
+                    "${t.unread}", Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).sizeIn(minWidth = 22.dp).clip(CircleShape).background(Rani).padding(horizontal = 6.dp),
+                    color = OnRani, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            // The button itself says it to a screen reader.
+            Text(t.word, Modifier.clearAndSetSemantics {}, textAlign = TextAlign.Center, maxLines = 1, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+        }
+    }
 }
 
 @Composable
@@ -296,21 +323,26 @@ fun OfferScreen(o: Offer, busy: Boolean, go: VolunteerActions, tied: Boolean = t
                 }
             }
         }
-        Text(if (LocalLang.current == Lang.HI) o.summaryHi else o.summaryEn, style = type.titleLarge)
+        val summary = if (LocalLang.current == Lang.HI) o.summaryHi else o.summaryEn
+        Text(summary, style = type.titleLarge)
         Facts(o.said, o.urgency, ask = o.bring == 0)
-        if (o.place.isNotBlank()) Note(o.place)
+        placeBeyond(summary, o.place)?.let { Note(it) }
         if (o.etaMin != null) Amount(o.etaMin, s.minutes, s.away(null, o.distanceM))
         else Text(s.away(null, o.distanceM), color = Rani, style = type.displaySmall)
     }
 }
 
+/** Where they are, unless the sentence about them says so already. */
+private fun placeBeyond(summary: String, place: String) = place.takeIf { it.isNotBlank() && it !in summary }
+
 @Composable
 private fun Tag(urgency: String) {
-    val color = if (urgency == "critical") Sun else if (urgency == "high") Rani else Wool
+    if (urgency != "critical" && urgency != "high") return
+    val color = if (urgency == "critical") Sun else Rani
     Text(
         LocalStrings.current.urgency(urgency),
         Modifier.clip(RoundedCornerShape(8.dp)).background(color).padding(horizontal = 10.dp, vertical = 2.dp),
-        color = when (color) { Wool -> Pine; Rani -> OnRani; else -> Kohl }, style = MaterialTheme.typography.labelMedium,
+        color = if (color == Rani) OnRani else Kohl, style = MaterialTheme.typography.labelMedium,
     )
 }
 
@@ -328,15 +360,16 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unr
         if (!here) {
             MainButton(s.arrived, go::arrived, enabled = !busy)
             LinkButton(s.cantMakeIt, go::release, Modifier.align(Alignment.CenterHorizontally), enabled = !busy)
-        } else EmergencyBar(go::call112)
+        }
+        EmergencyBar(go::call112)
     }) {
-        Rising(if (here) s.howDidItGo else if (j.bring > 0) s.bringTitle(j.bring) else s.jobTitle, type.displaySmall)
+        Column {
+            if (!here) Tag(j.urgency)
+            Rising(if (here) s.howDidItGo else if (j.bring > 0) s.bringTitle(j.bring) else s.jobTitle, type.displaySmall)
+        }
         if (here) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.blanketsGiven, style = type.titleMedium)
-                    Note(s.blanketsGivenNote)
-                }
+                Text(s.blanketsGiven, Modifier.weight(1f), style = type.titleLarge)
                 Stepper(given, 1..50) { given = it }
             }
             MainButton(s.outBlanket, { go.resolve("BLANKET", null, given) }, enabled = !busy)
@@ -346,42 +379,44 @@ fun JobScreen(j: Job, busy: Boolean, playing: Boolean, go: VolunteerActions, unr
             StitchRule()
             if (j.bring == 0) MoreBlanketsPart(j.moreBlankets, busy, go::moreBlankets)
         }
-        Tag(j.urgency)
-        Text(if (hindi) j.summaryHi else j.summaryEn, style = type.titleLarge)
-        ChatButton(j.chat, true, unread, go)
-        // Only the volunteer on the job sees these, and only until it is over.
-        for (n in j.callbackPhones) {
-            Note(s.cbLeft)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                QuietButton(shownPhone(n), { go.dial(dialPhone(n)) }, Modifier.weight(1.4f), icon = Glyph.Call)
-                QuietButton(s.whatsapp, { go.whatsapp(n) }, Modifier.weight(1f))
+        val summary = if (hindi) j.summaryHi else j.summaryEn
+        Text(summary, style = type.titleLarge)
+        Tools(buildList {
+            add(Tool(Glyph.Route, s.doMaps) { go.navigate(j.lat, j.lng) })
+            if (j.chat != null && (j.chat.open || j.chat.messages.isNotEmpty())) add(Tool(Glyph.Chat, s.doMessage, unread = unread) { go.openChat(true) })
+            // Only the volunteer on the job sees the number, and only until it is over.
+            for (n in j.callbackPhones) {
+                add(Tool(Glyph.Call, s.doCall, "${s.doCall}: ${shownPhone(n)}") { go.dial(dialPhone(n)) })
+                add(Tool(Glyph.WhatsApp, s.whatsapp, "${s.whatsapp}: ${shownPhone(n)}") { go.whatsapp(n) })
             }
-        }
+            j.audioUrl?.let { add(Tool(if (playing) Glyph.Stop else Glyph.Play, if (playing) s.stopRecording else s.playRecording) { go.play(it) }) }
+        })
         Facts(j.said, j.urgency, ask = j.bring == 0)
-        Note(listOfNotNull(j.place.ifBlank { null }, if (j.reports > 1) s.alsoReported(j.reports) else null).joinToString(", "))
+        listOfNotNull(placeBeyond(summary, j.place), if (j.reports > 1) s.alsoReported(j.reports) else null).takeIf { it.isNotEmpty() }?.let { Note(it.joinToString(", ")) }
         if (j.maybeDuplicate) Text(s.maybeDuplicate, color = Haldi, style = type.bodyMedium)
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            QuietButton(s.navigate, { go.navigate(j.lat, j.lng) }, Modifier.weight(1f), icon = Glyph.Route)
-            j.audioUrl?.let {
-                QuietButton(if (playing) s.stopRecording else s.playRecording, { go.play(it) }, Modifier.weight(1f), icon = if (playing) Glyph.Stop else Glyph.Play)
-            }
+        if (j.bring > 0) return@Page
+        val sh = j.shelter
+        if (sh == null) {
+            if (here) Note(s.noShelter)
+            return@Page
+        }
+        val name = if (hindi) sh.nameHi else sh.name
+        // On the way, only that there is a bed; its buttons once they are with the person.
+        if (!here) return@Page Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.Bed, null, Modifier.size(20.dp), Haldi)
+            Note(s.bedAt(name, s.away(null, sh.distanceM)))
         }
         StitchRule()
-        val sh = j.shelter
-        if (j.bring > 0) Unit else if (sh == null) Note(s.noShelter) else {
-            Text(if (hindi) sh.nameHi else sh.name, style = type.titleLarge)
+        Column {
+            Text(name, style = type.titleLarge)
             Note("${s.shelterHeld}, ${s.away(null, sh.distanceM)}")
             Text(s.bedsAge(sh.ageMin), color = if (sh.ageMin < 180) Lichen else Haldi, style = type.bodyMedium)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                QuietButton(s.navigate, { go.navigate(sh.lat, sh.lng) }, Modifier.weight(1f), icon = Glyph.Route)
-                QuietButton(s.shelterFull, go::shelterFull, Modifier.weight(1f), !busy)
-            }
-            if (sh.phone.isNotBlank()) QuietButton(sh.phone, { go.dial(sh.phone) }, Modifier.fillMaxWidth(), icon = Glyph.Call)
         }
-        if (!here) {
-            StitchRule()
-            EmergencyBar(go::call112)
-        }
+        Tools(buildList {
+            add(Tool(Glyph.Route, s.doMaps) { go.navigate(sh.lat, sh.lng) })
+            if (sh.phone.isNotBlank()) add(Tool(Glyph.Call, s.doCall, "${s.doCall}: ${sh.phone}") { go.dial(sh.phone) })
+            add(Tool(Glyph.Close, s.shelterFull, enabled = !busy) { go.shelterFull() })
+        })
     }
 }
 

@@ -592,3 +592,14 @@ body.emergency::after { background-color: var(--deep); }
 /* The email code: six figures, set apart to be read off one by one. */
 .field .digits { font-size: 28px; line-height: 34px; letter-spacing: .32em; text-align: center; }
 .mail h2, .mail .stack > p { text-align: center; }
+
+/* What can be done about one person or place: sweater buttons in a row, a word under each. */
+.tools { display: flex; gap: 6px; margin: 8px 0; }
+.tool { position: relative; flex: 1 1 0; min-width: 0; max-width: 92px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  color: var(--wool); text-decoration: none; font: 700 13px/17px Anek, sans-serif; transition: transform .35s var(--spring); }
+.tool:active:not(:disabled) { transform: scale(.94); }
+.tool:disabled { opacity: .5; }
+.tool:first-child .round { --btn: var(--rani); color: var(--on-rani); }
+.tool .unread { position: absolute; top: -6px; left: calc(50% + 10px); }
+.bed { display: flex; align-items: center; gap: 8px; }
+.bed svg { flex: none; color: var(--haldi); }

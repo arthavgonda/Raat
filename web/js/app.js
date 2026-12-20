@@ -45,6 +45,8 @@ const ICONS = {
   close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
   photos: "M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z",
   lock: "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z",
+  whatsapp: "M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3zm0 1.8a7.2 7.2 0 1 1-3.7 13.4l-.3-.2-2.7.7.7-2.6-.2-.3A7.2 7.2 0 0 1 12 4.8zM9.2 7.6c-.2-.4-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.9 4.5 3.9 2.2.9 2.7.7 3.2.7.5 0 1.6-.7 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3l-1.9-.9c-.3-.1-.5-.1-.7.1l-.8 1c-.1.2-.3.2-.6.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.4-1.8-.1-.3 0-.4.1-.5l.4-.5.3-.4c.1-.2 0-.3 0-.5z",
+  bed: "M7 13c1.66 0 3-1.34 3-3S8.66 7 7 7s-3 1.34-3 3 1.34 3 3 3zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9c0-2.21-1.79-4-4-4z",
   people: "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
   share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A3 3 0 1 0 6 15c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z",
 };
@@ -105,6 +107,15 @@ const main = (text, f, ico) => button("patch main", text, f, ico);
 const quiet = (text, f, ico) => button("patch quiet", text, f, ico);
 const link = (text, f) => button("link", text, f);
 const go = (text, url, ico) => h("a", { className: "patch quiet", href: url, target: "_blank", rel: "noopener" }, icon(ico), h("span", {}, text));
+/** A sweater's button with a word under it. [does] is a link or what a tap does; [title] says more, such as the number it calls. */
+function tool(ico, word, does, title) {
+  const face = h("span", { className: "round" }, icon(ico, 24)), label = h("span", {}, word), kids = [face, label], url = typeof does === "string";
+  const el = url ? h("a", { className: "tool", href: does, ...(does.startsWith("http") && { target: "_blank", rel: "noopener" }) }, kids)
+    : h("button", { className: "tool", type: "button", onclick: e => { navigator.vibrate?.(12); does(e); } }, kids);
+  if (title) { el.title = title; el.setAttribute("aria-label", `${word}: ${title}`); }
+  return Object.assign(el, { face, label });
+}
+const tools = (...list) => h("div", { className: "tools" }, list.flat());
 const note = (text, cls = "") => h("p", { className: "note " + cls }, text);
 const body = (text, cls = "") => h("p", { className: "body " + cls }, text);
 const rule = () => h("hr");
@@ -912,10 +923,8 @@ const screens = {
     };
 
     // Tonight: what needs a person first, then everything else. Or one report, in full.
-    // Its place, unless the sentence about it says so already.
-    const where = r => r.place && !summary(r).includes(r.place) ? r.place : "";
     const row = r => h("button", { type: "button", className: "report k-" + bucket(r), onclick: () => { sel = r.id; paint(); } },
-      h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", where(r), t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
+      h("i", { "aria-hidden": "true" }), h("span", {}, h("b", {}, summary(r)), h("span", { className: "note" }, [t.card[r.status]?.(r) ?? "", placeOf(r), t.ago(ago(r.createdAt))].filter(Boolean).join(", "))));
     const queue = (o, list) => {
       if (!o.hasArea) return [note(t.noArea, "warn")];
       if (!list.length) return [note(t.quiet(o.hours))];
@@ -931,7 +940,7 @@ const screens = {
       return [h("div", { className: "detail" }, h("button", { type: "button", className: "link small back", onclick: () => { sel = null; paint(); } }, "← " + t.allReports),
         h("div", { className: "row between" }, h("p", { className: "state k-" + bucket(r) }, h("i", { "aria-hidden": "true" }), t.card[r.status]?.(r) ?? ""), !over && tag(r.urgency)),
         body(summary(r)), said.children.length && said,
-        note([where(r), t.ago(ago(r.createdAt)), t.sentBy(r.reports)].filter(Boolean).join(", ")), r.otherGroup && note(t.otherGroup),
+        note([placeOf(r), t.ago(ago(r.createdAt)), t.sentBy(r.reports)].filter(Boolean).join(", ")), r.otherGroup && note(t.otherGroup),
         r.status === "UNFILLED" && main(t.askAgain, () => core.askAgain(r.id)),
         r.radiusM ? note(t.roughly) : go(t.openInMaps, directions(r), "route"),
         // Nobody to phone once it is over.
@@ -1039,7 +1048,7 @@ const screens = {
       top: [h("div", { className: "row between" }, h("div", { role: "alert" }, tag(o.urgency), rising(t.offerTitle)),
         h("div", { className: "clock" }, ball.canvas, h("p", {}, left, h("span", { className: "note" }, t.seconds)))),
       h("p", { className: "strong" }, S.lang === "hi" ? o.summaryHi : o.summaryEn),
-      facts(o, !o.bring), o.place && note(o.place),
+      facts(o, !o.bring), placeOf(o) && note(placeOf(o)),
       o.etaMin ? h("div", { className: "amount" }, eta, h("span", { className: "mid pink" }, t.minutes), h("span", { className: "mid soft" }, far)) : h("p", { className: "big pink" }, far)],
       bottom: [yes, no],
       // Swiped left, it is ignored, like "Can't go": the request slides away and they are not asked again.
@@ -1058,39 +1067,39 @@ const screens = {
   },
 
   job() {
-    const j = S.duty.job, here = j.status === "ARRIVED", sh = j.shelter, talk = chatButton();
+    const j = S.duty.job, here = j.status === "ARRIVED", sh = j.shelter, talk = chatButton(true);
     // Blankets handed out: as many as were needed, or as they found people, within what they carry.
     if (given.id !== j.id) given = { id: j.id, n: Math.max(1, Math.min(j.bring || j.people || 1, S.duty.blankets || 1)) };
     const giving = blankets(() => given.n, v => { given.n = Math.max(1, v); giving.update(false); });
     const more = here && !j.bring ? moreBlanketsBox() : null;
-    const listen = j.audioUrl && quiet(t.playRecording, () => core.play(j.audioUrl), "play");
+    const listen = j.audioUrl && tool("play", t.playRecording, () => core.play(j.audioUrl));
+    // Only the volunteer on the job sees the number, and only until it is over.
+    const calls = (j.callbackPhones ?? []).flatMap(n => [tool("call", t.doCall, "tel:" + dialPhone(n), shownPhone(n)),
+      tool("whatsapp", t.whatsapp, "https://wa.me/" + whatsappPhone(n), shownPhone(n))]);
+    const shelter = sh && (S.lang === "hi" ? sh.nameHi : sh.name), far = sh && t.away(sh.distanceM);
     const press = [];
     const add = b => { press.push(b); return b; };
     const ends = here && [
-      h("div", { className: "stack tight" }, h("p", { className: "strong" }, t.blanketsGiven), note(t.blanketsGivenNote), giving),
+      h("div", { className: "row between" }, h("p", { className: "strong" }, t.blanketsGiven), giving),
       add(main(t.outBlanket, () => core.resolve("BLANKET", undefined, given.n))), sh && add(quiet(t.outShelter, () => { beds = true; draw(); })),
       add(quiet(t.outRefused, () => core.resolve("REFUSED"))), add(quiet(t.outNotFound, () => core.resolve("NOT_FOUND"))), rule()];
     return {
-      top: [rising(here ? t.howDidItGo : j.bring ? t.bringTitle(j.bring) : t.jobTitle), ends, more, h("div", {}, tag(j.urgency)),
-        h("p", { className: "strong" }, S.lang === "hi" ? j.summaryHi : j.summaryEn),
-        // Only the volunteer on the job sees these, and only until it is over.
-        (j.callbackPhones ?? []).map(n => [note(t.cbLeft), h("div", { className: "pair" },
-          h("a", { className: "patch quiet", href: "tel:" + dialPhone(n) }, icon("call"), h("span", {}, shownPhone(n))),
-          h("a", { className: "patch quiet", href: "https://wa.me/" + whatsappPhone(n), target: "_blank", rel: "noopener" }, h("span", {}, t.whatsapp)))]),
-        facts(j, !j.bring), note([j.place, j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
+      top: [h("div", {}, !here && tag(j.urgency), rising(here ? t.howDidItGo : j.bring ? t.bringTitle(j.bring) : t.jobTitle)), ends, more,
+        h("p", { className: "strong" }, summary(j)),
+        tools(tool("route", t.doMaps, directions(j)), talk, calls, listen), facts(j, !j.bring),
+        [placeOf(j), j.reports > 1 && t.alsoReported(j.reports)].some(Boolean) && note([placeOf(j), j.reports > 1 && t.alsoReported(j.reports)].filter(Boolean).join(", ")),
         j.maybeDuplicate && note(t.maybeDuplicate, "warn"),
-        talk, h("div", { className: "pair" }, go(t.navigate, directions(j), "route"), listen), rule(),
-        j.bring ? null : sh ? [h("p", { className: "strong" }, S.lang === "hi" ? sh.nameHi : sh.name), note(`${t.shelterHeld}, ${t.away(sh.distanceM)}`),
-          note(t.bedsAge(sh.ageMin), sh.ageMin < 180 ? "" : "warn"),
-          h("div", { className: "pair" }, go(t.navigate, directions(sh), "route"), add(quiet(t.shelterFull, core.shelterFull))),
-          sh.phone && h("a", { className: "patch quiet", href: "tel:" + sh.phone }, icon("call"), h("span", {}, sh.phone))] : note(t.noShelter)].flat(),
-      bottom: here ? [emergencyBar()] : [add(main(t.arrived, core.arrived)), add(link(t.cantMakeIt, core.release)), rule(), emergencyBar()],
+        // On the way, only that there is a bed; its buttons once they are with the person.
+        !j.bring && (!sh ? here && note(t.noShelter) : !here ? h("p", { className: "note bed" }, icon("bed", 20), h("span", {}, t.bedAt(shelter, far)))
+          : [rule(), h("div", {}, h("p", { className: "strong" }, shelter), note(`${t.shelterHeld}, ${far}`), note(t.bedsAge(sh.ageMin), sh.ageMin < 180 ? "" : "warn")),
+            tools(tool("route", t.doMaps, directions(sh)), sh.phone && tool("call", t.doCall, "tel:" + sh.phone, sh.phone), add(tool("close", t.shelterFull, core.shelterFull)))])].flat(),
+      bottom: here ? [emergencyBar()] : [add(main(t.arrived, core.arrived)), add(link(t.cantMakeIt, core.release)), emergencyBar()],
       update() {
         press.forEach(b => { b.disabled = S.busy; });
         giving.update(false);
         more?.put(S.duty.job);
         talk.put(S.duty.job?.chat);
-        if (listen) { text(listen.lastElementChild, S.playing ? t.stopRecording : t.playRecording); listen.firstElementChild.replaceWith(icon(S.playing ? "stop" : "play")); }
+        if (listen) { text(listen.label, S.playing ? t.stopRecording : t.playRecording); listen.face.replaceChildren(icon(S.playing ? "stop" : "play", 24)); }
       },
     };
   },
@@ -1141,7 +1150,9 @@ function appear(el, turn) {
   return el;
 }
 
-const tag = u => h("span", { className: "tag " + u }, t.urgency[u] ?? t.urgency.normal);
+const tag = u => (u === "critical" || u === "high") && h("span", { className: "tag " + u }, t.urgency[u]);
+// Where they are, unless the sentence about them says so already.
+const placeOf = x => x.place && !summary(x).includes(x.place) ? x.place : "";
 // What the reporter said, as chips. ask: also show what they didn't say, so the volunteer checks.
 const facts = (x, ask = true) => {
   const tags = (x.tags ?? []).filter(c => t.tag[c]), chips = [];
@@ -1215,13 +1226,15 @@ const threadKey = () => S.tab === "volunteer" ? "job." + S.duty.job?.id : "repor
 const seenUpTo = () => core.recall("read." + threadKey()) ?? "";
 
 /** The way into the chat, with how many messages are new. Shown once someone has said they will go. */
-function chatButton() {
-  const count = h("span", { className: "unread" }), label = h("span", {});
-  const el = h("button", { type: "button", className: "patch quiet chat-open", onclick: () => core.openChat(true) }, icon("chat"), label, count);
+function chatButton(small = false) {
+  const count = h("span", { className: "unread" }), label = h("span", {}), open = () => core.openChat(true);
+  const el = small ? tool("chat", t.doMessage, open, t.chatReporter) : h("button", { type: "button", className: "patch quiet", onclick: open }, icon("chat"), label, count);
+  el.classList.add("chat-open");
+  if (small) el.append(count);
   el.put = c => {
     hide(el, !c || (!c.open && !c.messages.length));
     if (!c) return;
-    text(label, S.tab === "volunteer" ? t.chatWithReporter : t.chatWith(c.volunteer || "?"));
+    text(label, t.chatWith(c.volunteer || "?"));
     const read = seenUpTo(), fresh = c.messages.filter(m => !m.mine && m.id > read).length;
     text(count, fresh ? String(fresh) : "");
     hide(count, !fresh);
@@ -1576,7 +1589,9 @@ function draw() {
   const landed = mapped && (here === "track" && ["ARRIVED", "RESOLVED"].includes(S.report.status) || here === "job" && j?.status === "ARRIVED");
   const look = mapped ? { ...scene(here), visible: landed && !stage.wide ? LANDED : 0, space: 0 } : scene(here);
   stage.show(look);
-  const mapHeight = Math.round(innerHeight * (S.typing ? .26 : short() ? .4 : .46));
+  // On the way, the buttons matter more than the sky over the city.
+  const onWay = here === "job" && j?.status !== "ARRIVED";
+  const mapHeight = Math.round(innerHeight * (S.typing ? .26 : onWay ? .34 : short() ? .4 : .46));
   document.documentElement.style.setProperty("--clear", (mapped && !stage.wide ? mapHeight - 22
     : Math.max(64, stage.wide ? 64 : stage.height * (look.space ?? look.visible ?? 1) + 4)) + "px");
   const box = $("map");
@@ -1584,7 +1599,7 @@ function draw() {
   hide(box, !mapped);
   if (mapped) {
     mapView ??= createMap(box, () => { mapFailed = true; draw(); });
-    mapView?.show({ ...mapAt, light: isLight(), top: landed && !stage.wide ? Math.round(stage.height * LANDED + 10) : 56, bottom: stage.wide ? 0 : 22 });
+    mapView?.show({ ...mapAt, light: isLight(), top: landed && !stage.wide ? Math.round(stage.height * LANDED + 10) : 56, bottom: stage.wide ? 16 : 22 });
   }
   if (open?.key !== key) {
     stage.ball = null;
@@ -1660,7 +1675,7 @@ const initial = () => S.name && (core.joined() || S.coordinator) ? [...S.name.tr
 // Apps a join link can go to, as round buttons: a mark drawn in each app's own colour.
 const APPS = [
   ["WhatsApp", "#25D366", s => "https://wa.me/?text=" + encodeURIComponent(s.message),
-    "M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3zm0 1.8a7.2 7.2 0 1 1-3.7 13.4l-.3-.2-2.7.7.7-2.6-.2-.3A7.2 7.2 0 0 1 12 4.8zM9.2 7.6c-.2-.4-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.9 4.5 3.9 2.2.9 2.7.7 3.2.7.5 0 1.6-.7 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3l-1.9-.9c-.3-.1-.5-.1-.7.1l-.8 1c-.1.2-.3.2-.6.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.4-1.8-.1-.3 0-.4.1-.5l.4-.5.3-.4c.1-.2 0-.3 0-.5z"],
+    ICONS.whatsapp],
   ["Telegram", "#2AABEE", s => `https://t.me/share/url?url=${encodeURIComponent(s.url)}&text=${encodeURIComponent(s.text)}`,
     "M20.6 4.3 3.2 11c-.9.4-.9 1.3 0 1.6l4.4 1.4 1.7 5.3c.2.6.9.7 1.3.3l2.5-2.3 4.6 3.4c.6.4 1.3.1 1.5-.6l2.8-14.4c.2-.9-.6-1.6-1.4-1.4zM9.6 14.1l7.4-6.3-5.8 7.3-.3 3z"],
   [null, "#1A73E8", s => "sms:?&body=" + encodeURIComponent(s.message),

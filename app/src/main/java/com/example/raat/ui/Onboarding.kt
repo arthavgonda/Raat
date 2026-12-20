@@ -316,7 +316,7 @@ fun FirstRun(page: Int, setPage: (Int) -> Unit, go: Actions, volunteer: () -> Un
 /** Back, on its own: the first-open pages branch, so there is no count to show. */
 @Composable
 private fun BackBar(back: () -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp)) { RoundButton(Glyph.Back, LocalStrings.current.back, true, back) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp)) { RoundButton(Glyph.Back, LocalStrings.current.back, true, onClick = back) }
 
 /** The volunteer introduction, always these four steps, so the count never changes under them. */
 private const val AFTER_DETAILS = 5  // where a step is its place in STEPS, times ten
@@ -411,7 +411,7 @@ fun SetupScreen(
 @Composable
 private fun StepBar(at: Int, total: Int, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 2.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        RoundButton(Glyph.Back, LocalStrings.current.back, true, back)
+        RoundButton(Glyph.Back, LocalStrings.current.back, true, onClick = back)
         Dots(at, total, Modifier.weight(1f))
     }
 }

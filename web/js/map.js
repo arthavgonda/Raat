@@ -55,6 +55,12 @@ const STYLE = `
 .rm-rings i:nth-child(2) { animation-delay: 1.2s; } .rm-rings i:nth-child(3) { animation-delay: 2.4s; }
 @keyframes rm-ring { 0% { transform: scale(.6); opacity: .95; } 100% { transform: scale(13); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .rm-rings i, .rm-ball, .rm-spot-wrap { animation: none; } .rm-rings i:first-child { opacity: .5; transform: scale(5); } }
+/* A label steps to another side of its pin when something is in its way. */
+.rm .rm-label[data-side=below] { bottom: auto; top: calc(100% + 6px); }
+.rm .rm-label[data-side=right] { left: calc(100% + 6px); bottom: auto; top: 50%; transform: translateY(-50%); }
+.rm .rm-label[data-side=left] { left: auto; right: calc(100% + 6px); bottom: auto; top: 50%; transform: translateY(-50%); }
+.rm .rm-label[data-side=aboveleft] { left: auto; right: 0; transform: none; }
+.rm .rm-label[data-side=aboveright] { left: 0; transform: none; }
 /* Above whatever covers the map's lower edge, so Mapbox's logo and credits stay in sight. */
 .rm-host .mapboxgl-ctrl-bottom-left, .rm-host .mapboxgl-ctrl-bottom-right { bottom: var(--rm-bottom, 0px); }
 `;
@@ -87,13 +93,15 @@ function marker(kind, label) {
 const preset = () => document.documentElement.dataset.theme === "light" ? "day" : "night";
 // The dashboard's map in Raat's own colours: pine and wool at night, wool and pine by day. Few labels.
 const KNIT = {
-  night: { colorLand: "#0E3A2F", colorGreenspace: "#155040", colorWater: "#0A2C33", colorRoads: "#2C6553", colorTrunks: "#3F7A66",
-    colorMotorways: "#5B8F7B", colorPlaceLabels: "#F6EEDF", colorRoadLabels: "#B7D3C6", colorBuildings: "#174A3D" },
+  // The night light dims land and buildings to about a fifth, so these are lighter than what is seen.
+  // The night light takes most of a colour away, green the most, so these are far brighter than what is seen.
+  night: { colorLand: "#5FDC86", colorGreenspace: "#7BF09A", colorWater: "#3C8FA8", colorRoads: "#2F6B58", colorTrunks: "#3F7A66",
+    colorMotorways: "#5B8F7B", colorPlaceLabels: "#F6EEDF", colorRoadLabels: "#B7D3C6", colorBuildings: "#8CF5B0" },
   day: { colorLand: "#F4ECDD", colorGreenspace: "#D9E7CF", colorWater: "#BFD9DD", colorRoads: "#FFFFFF", colorTrunks: "#F3D9A6",
     colorMotorways: "#F1C98A", colorPlaceLabels: "#0B3A2E", colorRoadLabels: "#3F5F55", colorBuildings: "#E8DDCB" },
 };
-const knit = () => ({ lightPreset: preset(), ...KNIT[preset()], showPointOfInterestLabels: false, showTransitLabels: false,
-  show3dObjects: false, showPedestrianRoads: false });
+const knit = (look = preset()) => ({ lightPreset: look, ...KNIT[look], showPointOfInterestLabels: false, showTransitLabels: false });
+const flat = () => ({ ...knit(), show3dObjects: false, showPedestrianRoads: false });
 
 /**
  * A plain map, for the NGO dashboard and for placing a shelter: Raat's style and look, flat, with zoom buttons and
@@ -106,11 +114,11 @@ export async function plainMap(el, view = {}) {
   if (!document.getElementById("rm-style")) document.head.append(Object.assign(document.createElement("style"), { id: "rm-style", textContent: STYLE }));
   el.classList.add("rm-host");
   const map = new gl.Map({ container: el, style: "mapbox://styles/mapbox/standard", center: [78.96, 22.59], zoom: 3.6, ...view,
-    config: { basemap: knit() }, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false });
+    config: { basemap: flat() }, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false });
   map.touchZoomRotate.disableRotation();
   map.addControl(new gl.AttributionControl({ compact: true }), "bottom-right");
   map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
-  new MutationObserver(() => Object.entries(knit()).forEach(([k, v]) => map.setConfigProperty("basemap", k, v)))
+  new MutationObserver(() => Object.entries(flat()).forEach(([k, v]) => map.setConfigProperty("basemap", k, v)))
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   new ResizeObserver(() => map.resize()).observe(el);
   return { gl, map };
@@ -139,7 +147,7 @@ export function createMap(el, onFail = () => {}) {
     try {
       map = new mapboxgl.Map({
         container: el, style: "mapbox://styles/mapbox/standard", ...INDIA,
-        config: { basemap: { lightPreset: light, showPointOfInterestLabels: false, showTransitLabels: false } },
+        config: { basemap: knit(light) },
         attributionControl: false, logoPosition: "bottom-left", cooperativeGestures: false, dragRotate: false, pitchWithRotate: false,
       });
     } catch (e) {
@@ -175,6 +183,9 @@ export function createMap(el, onFail = () => {}) {
         paint: { "line-color": C.blush, "line-width": 2.2, "line-dasharray": [1.2, 1.6], "line-emissive-strength": 1 } });
       map.addLayer({ ...road, id: "raat-route-dash", filter: ["get", "dashed"],
         paint: { "line-color": C.rani, "line-width": 5, "line-dasharray": [1.2, 1.2], "line-emissive-strength": 1 } });
+      let last = 0;
+      map.on("move", () => { if (performance.now() - last > 250) { last = performance.now(); arrange(false); } });
+      map.on("moveend", () => arrange(true));
       ready = true;
       if (want) draw(want);
     });
@@ -182,7 +193,7 @@ export function createMap(el, onFail = () => {}) {
 
   const ROUTE_LAYERS = ["raat-route-glow", "raat-route-case", "raat-route", "raat-route-ply", "raat-route-dash"];
   /** Knits the route from the volunteer's end to the person's, over about two seconds. */
-  function knit() {
+  function unroll() {
     if (calm()) return ROUTE_LAYERS.forEach(id => map.setPaintProperty(id, "line-trim-offset", [0, 0]));
     const began = performance.now();
     const step = now => {
@@ -226,6 +237,35 @@ export function createMap(el, onFail = () => {}) {
     return marks[kind];
   }
 
+  /**
+   * Pins a few metres apart would write over each other. The person's label keeps its place above; the others take
+   * the first free side of their own pin, or the one with least in the way. [still]: the camera has stopped.
+   */
+  function arrange(still) {
+    const pins = ["spot", "ball", "me", "shelter"].filter(k => marks[k]).map(k => {
+      const label = marks[k].getElement().querySelector(".rm-label");
+      return { label, pin: label.parentElement.getBoundingClientRect() };
+    });
+    if (pins.length < 2) return pins.forEach(p => { p.label.dataset.side = ""; });
+    const taken = [], frame = el.getBoundingClientRect();
+    const over = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    for (const p of pins) {
+      if (p.label.hidden) continue;
+      const w = p.label.offsetWidth, h = p.label.offsetHeight, { left: x, top: y, right: r, bottom: b } = p.pin, cx = (x + r) / 2, cy = (y + b) / 2;
+      const at = { "": { x: cx - w / 2, y: y - 10 - h }, below: { x: cx - w / 2, y: b + 6 }, right: { x: r + 6, y: cy - h / 2 }, left: { x: x - 6 - w, y: cy - h / 2 },
+        aboveleft: { x: r - w, y: y - 10 - h }, aboveright: { x, y: y - 10 - h } };
+      const others = pins.filter(o => o !== p).map(o => ({ x: o.pin.left, y: o.pin.top, w: o.pin.width, h: o.pin.height }));
+      const cost = side => {
+        const box = { ...at[side], w, h };
+        return [...taken, ...others].reduce((sum, o) => sum + over(box, o), 0) + w * h - over(box, { x: frame.left, y: frame.top, w: frame.width, h: frame.height });
+      };
+      const now = p.label.dataset.side ?? "", all = ["", "below", "aboveleft", "aboveright", "right", "left"], sides = still ? all : [now, ...all];
+      const best = sides.reduce((a, side) => cost(side) < cost(a) - 1 ? side : a);
+      p.label.dataset.side = best;
+      taken.push({ ...at[best], w, h });
+    }
+  }
+
   /** New shapes for a source only when they differ: each setData re-tiles it and redraws the map. */
   function shape(id, d) {
     const k = JSON.stringify(d);
@@ -244,17 +284,18 @@ export function createMap(el, onFail = () => {}) {
     put(s.me?.ball ? "me" : "ball", null);
     put("spot", s.spot, s.spot?.label, mapboxgl);
     put("shelter", s.shelter, s.shelter?.label, mapboxgl);
+    arrange(false);
     shape("raat-reach", s.reach ? circle(s.reach.lat, s.reach.lng, s.reach.km * 1000) : empty);
     shape("raat-area", s.area ? circle(s.area.lat, s.area.lng, s.area.radiusM) : empty);
     shape("raat-warm", s.warm ? point(s.warm) : empty);
     if (!!s.warm !== warm) { warm = !!s.warm; map.setPaintProperty("raat-warm", "heatmap-opacity", warm ? 1 : 0); }
     const preset = s.light ? "day" : "night";
-    if (preset !== light) { light = preset; map.setConfigProperty("basemap", "lightPreset", light); }
+    if (preset !== light) { light = preset; Object.entries(knit(light)).forEach(([k, v]) => map.setConfigProperty("basemap", k, v)); }
     const to = s.spot ?? s.area;
     const route = s.route?.length > 1 ? line(s.route, false) : s.me && to && s.showLine ? line([[s.me.lng, s.me.lat], [to.lng, to.lat]], true) : null;
     shape("raat-route", route ?? empty);
     const routeKey = route ? JSON.stringify([route.geometry.coordinates[0], route.geometry.coordinates.length]) : "";
-    if (routeKey && routeKey !== drawn) knit();
+    if (routeKey && routeKey !== drawn) unroll();
     drawn = routeKey;
     // The camera moves only when what is shown changes, not on every poll, so a finger panning is left alone.
     const pts = [s.me, s.spot, s.shelter].filter(Boolean).map(p => [p.lng, p.lat]);
@@ -273,7 +314,7 @@ export function createMap(el, onFail = () => {}) {
       if (pts.length === 1) map.flyTo({ center: pts[0], zoom: 16.2, pitch: 58, bearing: -20, padding: pad, duration, curve, essential: true });
       else {
         const b = pts.reduce((b, p) => b.extend(p), new mapboxgl.LngLatBounds(pts[0], pts[0]));
-        map.fitBounds(b, { padding: pad, pitch: 52, bearing: -14, maxZoom: 16.5, duration, curve, essential: true });
+        map.fitBounds(b, { padding: pad, pitch: 52, bearing: -14, maxZoom: 18, duration, curve, essential: true });
       }
       first = false;
     }
